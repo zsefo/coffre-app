@@ -233,3 +233,40 @@ export interface Evolution {
   total: EvolutionSeries & { forecast_cents: number | null }
   categories: (EvolutionSeries & { id: string })[]
 }
+
+export type AssistantModel = 'claude-opus-5-5' | 'claude-sonnet-5-5' | 'claude-haiku-5-5'
+
+/** Proposition de l'assistant, appliquée seulement si Rem la valide. */
+export interface AssistantAction {
+  id: string
+  kind: 'budget' | 'categorie' | 'abonnement'
+  title: string
+  detail: string | null
+  status: 'pending' | 'accepted' | 'declined'
+}
+
+export type AssistantItem =
+  | { role: 'user'; text: string }
+  | { role: 'assistant'; text: string; actions: AssistantAction[]; notes: string[] }
+
+export interface AssistantStatus {
+  configured: boolean
+  key_hint: string | null
+  model: AssistantModel
+  cap_usd: number
+  month_cost_usd: number
+  conversation: { id: string; items: AssistantItem[] } | null
+  notes: { id: number; text: string }[]
+}
+
+/** Événements envoyés pendant une réponse (flux SSE). */
+export type AssistantEvent =
+  | { t: 'conv'; id: string }
+  | { t: 'text'; d: string }
+  | { t: 'tool'; label: string }
+  | { t: 'action'; action: AssistantAction }
+  | { t: 'note'; text: string }
+  /** Efface le texte de l'étape en cours (réponse refusée ou reprise). */
+  | { t: 'reset' }
+  | { t: 'error'; message: string }
+  | { t: 'done'; month_cost_usd: number }

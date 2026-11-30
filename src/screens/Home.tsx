@@ -9,6 +9,7 @@ import { ChevronRight, Repeat } from 'lucide-react'
 import { Sheet } from '../components/Sheet'
 import { api, useData } from '../lib/api'
 import { CategoryPie } from '../components/CategoryPie'
+import { DailyNote } from '../components/DailyNote'
 import { EvolutionCard } from '../components/Evolution'
 import { CategoryDetail } from './CategoryDetail'
 import { IncomeDetail } from './IncomeDetail'
@@ -19,12 +20,14 @@ export function Home({
   onSeeAll,
   onSubs,
   onBudgetSaved,
+  onAssistantSettings,
 }: {
   summary: MonthSummary
   onOpenTx: (tx: Transaction) => void
   onSeeAll: () => void
   onSubs: () => void
   onBudgetSaved: () => void
+  onAssistantSettings: () => void
 }) {
   const { data: subs } = useData(() => api.subscriptions(), [summary.month])
   const [openCatId, setOpenCat] = useState<string | null>(null)
@@ -43,6 +46,7 @@ export function Home({
 
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-6">
+      <DailyNote onSettings={onAssistantSettings} />
       {/* Cercle principal */}
       <section className="relative overflow-hidden card p-6 lg:sticky lg:top-8 lg:row-span-2 lg:self-start">
         <div

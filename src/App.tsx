@@ -1,7 +1,8 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { ChartPie, House, ListOrdered, Repeat, Settings2 } from 'lucide-react'
+import { ChartPie, House, ListOrdered, Repeat, Settings2, Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { Transaction } from '../shared/types'
+import { AssistantButton, AssistantPanel } from './components/Assistant'
 import { Logo } from './components/Logo'
 import { MonthSwitcher } from './components/MonthSwitcher'
 import { TxSheet } from './components/TxSheet'
@@ -116,6 +117,19 @@ function Main({ onLogout }: { onLogout: () => void }) {
     reload()
   }
   const categories = summary?.categories ?? []
+  const [assistant, setAssistant] = useState<{ open: boolean; ask: string | null }>({ open: false, ask: null })
+  const openSettingsAssistant = () => {
+    setAssistant({ open: false, ask: null })
+    setTab('settings')
+    setTimeout(() => document.getElementById('assistant')?.scrollIntoView({ behavior: 'smooth' }), 350)
+  }
+
+  // L'assistant s'ouvre depuis n'importe quel écran (ex. « En parler » sous le mot du jour)
+  useEffect(() => {
+    const onOpen = (e: Event) => setAssistant({ open: true, ask: (e as CustomEvent<{ ask?: string }>).detail?.ask ?? null })
+    window.addEventListener('coffre:assistant', onOpen)
+    return () => window.removeEventListener('coffre:assistant', onOpen)
+  }, [])
 
   // Synchro avec Revolut à l'ouverture et au retour dans l'app (le serveur en fait au plus une toutes les 15 min)
   useEffect(() => {
@@ -159,6 +173,13 @@ function Main({ onLogout }: { onLogout: () => void }) {
             </button>
           ))}
         </nav>
+        <button
+          onClick={() => setAssistant({ open: true, ask: null })}
+          className="mt-6 flex w-full items-center gap-3 rounded-2xl bg-accent/12 px-4 py-3 font-semibold text-accent transition-colors hover:bg-accent/20"
+        >
+          <Sparkles size={22} />
+          Assistant
+        </button>
       </aside>
 
       <main className="mx-auto w-full max-w-6xl px-4 pt-safe pb-32 lg:px-10 lg:pt-8 lg:pb-12">
@@ -203,6 +224,7 @@ function Main({ onLogout }: { onLogout: () => void }) {
                   onSeeAll={() => setTab('tx')}
                   onSubs={() => setTab('subs')}
                   onBudgetSaved={bump}
+                  onAssistantSettings={openSettingsAssistant}
                 />}
               {tab === 'tx' && (
                 <Transactions month={month} categories={categories} version={version} onOpenTx={setOpenTx} />
@@ -234,6 +256,15 @@ function Main({ onLogout }: { onLogout: () => void }) {
       </nav>
 
       <TxSheet tx={openTx} categories={categories} onClose={() => setOpenTx(null)} onSaved={bump} />
+
+      {!assistant.open && <AssistantButton onClick={() => setAssistant({ open: true, ask: null })} />}
+      <AssistantPanel
+        open={assistant.open}
+        ask={assistant.ask}
+        onClose={() => setAssistant({ open: false, ask: null })}
+        onChanged={bump}
+        onSettings={openSettingsAssistant}
+      />
 
       <AnimatePresence>
         {toast && (
