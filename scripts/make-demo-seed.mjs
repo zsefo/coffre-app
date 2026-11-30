@@ -7,7 +7,7 @@ const between = (lo, hi) => Math.round((lo + rand() * (hi - lo)) * 100)
 
 const variable = [
   ['courses', ['Carrefour City', 'Lidl', 'Monoprix', 'Franprix'], 6, 40, 0.4],
-  ['restos', ['Uber Eats', "McDonald's", 'Starbucks', 'Le Petit Bistrot', 'Burger King'], 6, 30, 0.25],
+  ['restos', ['Uber Eats', 'Uber Eats', "McDonald's", 'Starbucks', 'Le Petit Bistrot', 'Burger King', 'Deliveroo'], 6, 30, 0.3],
   ['transport', ['Uber', 'Lime', 'SNCF Connect'], 3, 45, 0.08],
   ['shopping', ['Amazon', 'Zara', 'Decathlon', 'Fnac'], 12, 65, 0.07],
   ['loisirs', ['UGC Ciné Cité', 'Steam', 'Fnac Spectacles'], 9, 35, 0.07],

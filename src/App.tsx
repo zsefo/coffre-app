@@ -160,6 +160,7 @@ function Main({ onLogout }: { onLogout: () => void }) {
                   onOpenTx={setOpenTx}
                   onSeeAll={() => setTab('tx')}
                   onSubs={() => setTab('subs')}
+                  onBudgetSaved={bump}
                 />}
               {tab === 'tx' && (
                 <Transactions month={month} categories={categories} version={version} onOpenTx={setOpenTx} />

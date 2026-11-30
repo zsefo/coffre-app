@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { secureHeaders } from 'hono/secure-headers'
 import type { Category, CategorySummary, MonthSummary, Transaction } from '../shared/types'
 import { auth, requireSession } from './auth'
+import { buildInsights, type InsightRow } from './insights'
 import { detectSubscriptions } from './subscriptions'
 
 export interface Env {
@@ -30,6 +31,12 @@ function monthRange(month: string): [string, string] {
 function currentMonth(): string {
   const now = new Date()
   return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`
+}
+
+function shiftMonth(month: string, delta: number): string {
+  const [y, m] = month.split('-').map(Number)
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1))
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
 }
 
 function readMonth(raw: string | undefined): string {
@@ -161,6 +168,36 @@ app.patch('/transactions/:id', async (c) => {
   }
   await db.batch(stmts)
   return c.json({ ok: true })
+})
+
+/** Répartition d'une catégorie par poste et commerçant, conseils et budget conseillé. */
+app.get('/categories/:id/insights', async (c) => {
+  const id = c.req.param('id')
+  const month = readMonth(c.req.query('month'))
+  const db = c.env.DB
+  const cat = await db
+    .prepare(`SELECT budget_cents FROM categories WHERE id = ? AND kind = 'expense'`)
+    .bind(id)
+    .first<{ budget_cents: number }>()
+  if (!cat) return c.json({ error: 'catégorie inconnue' }, 404)
+  const [from] = monthRange(shiftMonth(month, -3))
+  const [, to] = monthRange(month)
+  const { results } = await db
+    .prepare(
+      `SELECT booked_at, amount_cents, merchant, label, category_id FROM transactions
+       WHERE amount_cents < 0 AND booked_at >= ? AND booked_at < ?`,
+    )
+    .bind(from, to)
+    .all<InsightRow>()
+  return c.json(
+    buildInsights({
+      categoryId: id,
+      month,
+      today: new Date().toISOString().slice(0, 10),
+      budgetCents: cat.budget_cents,
+      rows: results,
+    }),
+  )
 })
 
 app.put('/categories/:id/budget', async (c) => {

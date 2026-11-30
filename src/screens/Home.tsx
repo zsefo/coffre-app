@@ -8,21 +8,26 @@ import { daysLeft, daysUntil, euros, eurosRound, whenLabel } from '../lib/format
 import { ChevronRight, Repeat } from 'lucide-react'
 import { Sheet } from '../components/Sheet'
 import { api, useData } from '../lib/api'
+import { CategoryDetail } from './CategoryDetail'
 
 export function Home({
   summary,
   onOpenTx,
   onSeeAll,
   onSubs,
+  onBudgetSaved,
 }: {
   summary: MonthSummary
   onOpenTx: (tx: Transaction) => void
   onSeeAll: () => void
   onSubs: () => void
+  onBudgetSaved: () => void
 }) {
   const { data: subs } = useData(() => api.subscriptions(), [summary.month])
-  const [openCat, setOpenCat] = useState<CategorySummary | null>(null)
+  const [openCatId, setOpenCat] = useState<string | null>(null)
   const cats = summary.categories
+  // Relu dans le résumé pour suivre un changement de budget fait depuis la fiche
+  const openCat = cats.find((k) => k.id === openCatId) ?? null
   const byId = new Map<string, Category>(cats.map((k) => [k.id, k]))
   const expenseCats = cats.filter((k) => k.kind === 'expense')
   const hasBudget = summary.budget_cents > 0
@@ -73,7 +78,7 @@ export function Home({
         <h2 className="font-display mb-3 px-1 text-lg font-bold">Par catégorie</h2>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {expenseCats.map((k, i) => (
-            <CategoryCard key={k.id} cat={k} index={i} onClick={() => setOpenCat(k)} />
+            <CategoryCard key={k.id} cat={k} index={i} onClick={() => setOpenCat(k.id)} />
           ))}
         </div>
       </section>
@@ -97,13 +102,17 @@ export function Home({
         )}
       </section>
 
-      <CategorySheet
-        cat={openCat}
-        month={summary.month}
-        byId={byId}
-        onClose={() => setOpenCat(null)}
-        onOpenTx={onOpenTx}
-      />
+      <Sheet open={!!openCat} onClose={() => setOpenCat(null)}>
+        {openCat && (
+          <CategoryDetail
+            cat={openCat}
+            month={summary.month}
+            byId={byId}
+            onOpenTx={onOpenTx}
+            onBudgetSaved={onBudgetSaved}
+          />
+        )}
+      </Sheet>
     </div>
   )
 }
@@ -142,66 +151,6 @@ function CategoryCard({ cat, index, onClick }: { cat: CategorySummary; index: nu
         </div>
       </div>
     </motion.button>
-  )
-}
-
-function CategorySheet({
-  cat,
-  month,
-  byId,
-  onClose,
-  onOpenTx,
-}: {
-  cat: CategorySummary | null
-  month: string
-  byId: Map<string, Category>
-  onClose: () => void
-  onOpenTx: (tx: Transaction) => void
-}) {
-  return (
-    <Sheet open={!!cat} onClose={onClose}>
-      {cat && <CategoryDetail cat={cat} month={month} byId={byId} onOpenTx={onOpenTx} />}
-    </Sheet>
-  )
-}
-
-function CategoryDetail({
-  cat,
-  month,
-  byId,
-  onOpenTx,
-}: {
-  cat: CategorySummary
-  month: string
-  byId: Map<string, Category>
-  onOpenTx: (tx: Transaction) => void
-}) {
-  const { data } = useData(() => api.transactions(month, { category: cat.id }), [month, cat.id])
-  const hasBudget = cat.budget_cents > 0
-  const left = cat.budget_cents - cat.spent_cents
-  return (
-    <div>
-      <div className="flex flex-col items-center pb-4">
-        <Ring value={hasBudget ? cat.spent_cents / cat.budget_cents : 0.001} size={150} stroke={14} color={cat.color}>
-          <CategoryIcon icon={cat.icon} color={cat.color} size={40} />
-        </Ring>
-        <h3 className="mt-4 text-xl font-bold">{cat.name}</h3>
-        <div className="num mt-1 text-3xl font-bold">{euros(cat.spent_cents)}</div>
-        <div className={`mt-1 text-sm ${hasBudget && left < 0 ? 'font-semibold text-bad' : 'text-muted'}`}>
-          {!hasBudget
-            ? 'Pas encore de budget'
-            : left >= 0
-              ? `Il reste ${euros(left)} sur ${euros(cat.budget_cents)}`
-              : `Dépassé de ${euros(-left)}`}
-        </div>
-      </div>
-      <div className="-mx-2">
-        {data?.map((tx) => (
-          <TxRow key={tx.id} tx={tx} category={byId.get(tx.category_id ?? 'autres')} onClick={() => onOpenTx(tx)} />
-        ))}
-        {data?.length === 0 && <p className="py-6 text-center text-muted">Aucune dépense ce mois-ci.</p>}
-      </div>
-    </div>
   )
 }
 

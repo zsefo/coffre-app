@@ -24,6 +24,10 @@ const shortDayFmt = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 's
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
+const monthShortFmt = new Intl.DateTimeFormat('fr-FR', { month: 'short', timeZone: 'UTC' })
+/** « sept. », « oct. » */
+export const monthShort = (month: string) => monthShortFmt.format(new Date(`${month}-01T00:00:00Z`))
+
 export const monthLabel = (month: string) => cap(monthFmt.format(new Date(`${month}-01T00:00:00Z`)))
 
 export function todayIso(): string {

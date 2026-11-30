@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { Category, MonthSummary, Subscription, Transaction } from '../../shared/types'
+import type { Category, CategoryInsights, MonthSummary, Subscription, Transaction } from '../../shared/types'
 
 export class ApiError extends Error {
   constructor(
@@ -50,6 +50,8 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ category_id, remember }),
     }),
+  insights: (categoryId: string, month: string) =>
+    req<CategoryInsights>(`/categories/${encodeURIComponent(categoryId)}/insights?month=${month}`),
   setBudget: (id: string, budget_cents: number) =>
     req<{ ok: true }>(`/categories/${encodeURIComponent(id)}/budget`, {
       method: 'PUT',
