@@ -20,7 +20,7 @@ echo "SETUP_TOKEN=dev-setup" > .dev.vars
 npm run dev                   # http://localhost:5173/?setup=dev-setup
 ```
 
-Pour essayer l'assistant sans clé ni coût, on peut pointer le Worker vers un faux serveur Claude local en ajoutant `ANTHROPIC_BASE_URL=http://127.0.0.1:9666` dans `.dev.vars` (jamais en production).
+Pour essayer l'assistant sans clé ni coût : lancer le faux serveur Claude (`node scripts/fake-claude.cjs`), ajouter `ANTHROPIC_BASE_URL=http://127.0.0.1:9666` dans `.dev.vars` (jamais en production), relancer `npm run dev` et coller n'importe quelle clé `sk-ant-…` dans Réglages.
 
 Au premier lancement, l'app demande de choisir le code à 8 chiffres. La création n'est possible qu'avec la clé d'installation (`SETUP_TOKEN`), passée dans l'adresse (`?setup=...`).
 
