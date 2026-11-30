@@ -1,0 +1,187 @@
+import { AnimatePresence, motion } from 'motion/react'
+import { ChartPie, House, ListOrdered, Settings2 } from 'lucide-react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import type { Transaction } from '../shared/types'
+import { Logo } from './components/Logo'
+import { MonthSwitcher } from './components/MonthSwitcher'
+import { TxSheet } from './components/TxSheet'
+import { api, useData, type AuthStatus } from './lib/api'
+import { currentMonth } from './lib/format'
+import { Budget } from './screens/Budget'
+import { Home } from './screens/Home'
+import { Lock } from './screens/Lock'
+import { Settings } from './screens/Settings'
+import { Transactions } from './screens/Transactions'
+
+type Tab = 'home' | 'tx' | 'budget' | 'settings'
+
+const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
+  { id: 'home', label: 'Accueil', icon: <House size={22} /> },
+  { id: 'tx', label: 'Opérations', icon: <ListOrdered size={22} /> },
+  { id: 'budget', label: 'Budget', icon: <ChartPie size={22} /> },
+  { id: 'settings', label: 'Réglages', icon: <Settings2 size={22} /> },
+]
+
+const TITLES: Record<Tab, string> = {
+  home: 'Salut Rem',
+  tx: 'Opérations',
+  budget: 'Budget',
+  settings: 'Réglages',
+}
+
+/** Vérifie la session : écran du code tant que l'appareil n'est pas déverrouillé. */
+export default function App() {
+  const [status, setStatus] = useState<AuthStatus | null>(null)
+  const [error, setError] = useState(false)
+  const check = useCallback(() => {
+    api
+      .authStatus()
+      .then((s) => {
+        setStatus(s)
+        setError(false)
+      })
+      .catch(() => setError(true))
+  }, [])
+
+  useEffect(() => {
+    check()
+    const onLocked = () => check()
+    window.addEventListener('coffre:locked', onLocked)
+    return () => window.removeEventListener('coffre:locked', onLocked)
+  }, [check])
+
+  if (error && !status) {
+    return (
+      <div className="grid min-h-dvh place-items-center px-6 text-center">
+        <div>
+          <p className="font-semibold">Pas de connexion au serveur.</p>
+          <button onClick={check} className="mt-4 rounded-full bg-accent px-5 py-2 font-semibold text-white">
+            Réessayer
+          </button>
+        </div>
+      </div>
+    )
+  }
+  if (!status) return <div className="min-h-dvh" />
+  if (!status.authenticated) {
+    return (
+      <Lock
+        key={status.configured ? 'login' : 'setup'}
+        mode={status.configured ? 'login' : 'setup'}
+        lockedUntil={status.locked_until}
+        onUnlocked={check}
+      />
+    )
+  }
+  return <Main onLogout={() => api.logout().finally(check)} />
+}
+
+function Main({ onLogout }: { onLogout: () => void }) {
+  const [tab, setTabState] = useState<Tab>('home')
+  const setTab = (t: Tab) => {
+    setTabState(t)
+    window.scrollTo({ top: 0 })
+  }
+  const [month, setMonth] = useState(currentMonth)
+  const [openTx, setOpenTx] = useState<Transaction | null>(null)
+  const [version, setVersion] = useState(0)
+  const { data: summary, error, reload } = useData(() => api.summary(month), [month, version])
+  const bump = () => {
+    setVersion((v) => v + 1)
+    reload()
+  }
+  const categories = summary?.categories ?? []
+
+  return (
+    <div className="min-h-dvh lg:flex">
+      {/* Barre latérale (grand écran) */}
+      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-line p-5 lg:flex">
+        <div className="mb-8 flex items-center gap-3 px-2">
+          <Logo size={36} />
+          <span className="text-xl font-extrabold tracking-tight">Coffre</span>
+        </div>
+        <nav className="space-y-1">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id)}
+              className={`flex w-full items-center gap-3 rounded-2xl px-4 py-3 font-semibold transition-colors ${
+                tab === t.id ? 'bg-surface-2 text-ink' : 'text-muted hover:bg-surface hover:text-ink'
+              }`}
+            >
+              {t.icon}
+              {t.label}
+            </button>
+          ))}
+        </nav>
+      </aside>
+
+      <main className="mx-auto w-full max-w-6xl px-4 pt-safe pb-32 lg:px-10 lg:pt-8 lg:pb-12">
+        <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="lg:hidden">
+              <Logo size={34} />
+            </span>
+            <h1 className="text-2xl font-extrabold tracking-tight lg:text-3xl">{TITLES[tab]}</h1>
+          </div>
+          {(tab === 'home' || tab === 'tx') && <MonthSwitcher month={month} onChange={setMonth} />}
+        </header>
+
+        {summary?.demo && (
+          <div className="mb-4 rounded-2xl border border-dashed border-line px-4 py-2 text-center text-xs font-medium text-muted">
+            Données de démonstration : tes vraies opérations arriveront quand Revolut sera connecté.
+          </div>
+        )}
+
+        {error && !summary && (
+          <div className="rounded-3xl border border-line bg-surface p-6 text-center">
+            <p className="font-semibold">Impossible de charger les données.</p>
+            <p className="mt-1 text-sm text-muted">{error}</p>
+            <button onClick={reload} className="mt-4 rounded-full bg-accent px-5 py-2 font-semibold text-white">
+              Réessayer
+            </button>
+          </div>
+        )}
+
+        {summary && (
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={tab}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.18 }}
+            >
+              {tab === 'home' && <Home summary={summary} onOpenTx={setOpenTx} onSeeAll={() => setTab('tx')} />}
+              {tab === 'tx' && (
+                <Transactions month={month} categories={categories} version={version} onOpenTx={setOpenTx} />
+              )}
+              {tab === 'budget' && <Budget summary={summary} onSaved={bump} />}
+              {tab === 'settings' && <Settings summary={summary} onLogout={onLogout} />}
+            </motion.div>
+          </AnimatePresence>
+        )}
+      </main>
+
+      {/* Barre d'onglets (mobile) */}
+      <nav className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg/80 backdrop-blur-xl lg:hidden">
+        <div className="mx-auto flex max-w-md justify-around px-2 pt-2">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id)}
+              className={`flex w-20 flex-col items-center gap-1 py-1 text-[11px] font-semibold transition-colors ${
+                tab === t.id ? 'text-ink' : 'text-muted'
+              }`}
+            >
+              {t.icon}
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </nav>
+
+      <TxSheet tx={openTx} categories={categories} onClose={() => setOpenTx(null)} onSaved={bump} />
+    </div>
+  )
+}

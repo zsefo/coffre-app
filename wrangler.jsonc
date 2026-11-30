@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "coffre-app",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      // Pas d'identifiant : Cloudflare crée la base automatiquement au premier déploiement
+      "database_name": "coffre",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "triggers": {
+    // 4 synchros par jour (heures UTC ; 8h, 12h, 18h, 22h UTC = 9h, 13h, 19h, 23h à Paris en hiver)
+    "crons": ["0 8,12,18,22 * * *"]
+  },
+  "observability": { "enabled": true }
+}

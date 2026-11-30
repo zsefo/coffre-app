@@ -1,0 +1,39 @@
+{
+  "name": "coffre-app",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -b",
+    "deploy": "npm run build && wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply coffre --local",
+    "db:migrate:remote": "wrangler d1 migrations apply coffre --remote",
+    "db:seed-demo": "node scripts/make-demo-seed.mjs > .demo-seed.sql && wrangler d1 execute coffre --local --file .demo-seed.sql",
+    "icons": "node scripts/make-icons.mjs",
+    "deploy:ci": "wrangler deploy && wrangler d1 migrations apply coffre --remote"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "5.3.0",
+    "hono": "4.13.23",
+    "lucide-react": "1.84.0",
+    "motion": "14.14.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "1.69.1",
+    "@cloudflare/workers-types": "5.20261129.1",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vite": "8.3.8",
+    "vite-plugin-pwa": "2.0.0",
+    "wrangler": "4.162.0"
+  }
+}

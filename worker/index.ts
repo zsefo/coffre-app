@@ -1,0 +1,192 @@
+import { Hono } from 'hono'
+import { secureHeaders } from 'hono/secure-headers'
+import type { Category, CategorySummary, MonthSummary, Transaction } from '../shared/types'
+import { auth, requireSession } from './auth'
+
+export interface Env {
+  DB: D1Database
+  /** Clé à usage unique pour créer le code d'accès au premier lancement. */
+  SETUP_TOKEN?: string
+}
+
+const app = new Hono<{ Bindings: Env }>().basePath('/api')
+
+app.use('*', secureHeaders())
+app.use('*', async (c, next) => {
+  await next()
+  c.header('Cache-Control', 'no-store')
+})
+app.use('*', requireSession)
+app.route('/auth', auth)
+
+/** Bornes [début, fin) d'un mois AAAA-MM. */
+function monthRange(month: string): [string, string] {
+  const [y, m] = month.split('-').map(Number)
+  const next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`
+  return [`${month}-01`, `${next}-01`]
+}
+
+function currentMonth(): string {
+  const now = new Date()
+  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`
+}
+
+function readMonth(raw: string | undefined): string {
+  return raw && /^\d{4}-(0[1-9]|1[0-2])$/.test(raw) ? raw : currentMonth()
+}
+
+const TX_COLUMNS =
+  'id, booked_at, amount_cents, currency, label, merchant, category_id, category_source, status'
+
+app.get('/summary', async (c) => {
+  const month = readMonth(c.req.query('month'))
+  const [from, to] = monthRange(month)
+  const db = c.env.DB
+
+  const [cats, spent, income, recent, settings] = await db.batch([
+    db.prepare('SELECT * FROM categories ORDER BY sort'),
+    db
+      .prepare(
+        `SELECT COALESCE(category_id, 'autres') AS category_id, -SUM(amount_cents) AS spent_cents, COUNT(*) AS count
+         FROM transactions WHERE booked_at >= ? AND booked_at < ? AND amount_cents < 0
+         GROUP BY COALESCE(category_id, 'autres')`,
+      )
+      .bind(from, to),
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(t.amount_cents), 0) AS total FROM transactions t
+         JOIN categories k ON k.id = t.category_id
+         WHERE t.booked_at >= ? AND t.booked_at < ? AND k.kind = 'income'`,
+      )
+      .bind(from, to),
+    db
+      .prepare(`SELECT ${TX_COLUMNS} FROM transactions ORDER BY booked_at DESC, created_at DESC LIMIT 8`),
+    db.prepare(`SELECT key, value FROM settings WHERE key IN ('demo', 'last_sync')`),
+  ])
+
+  const spentBy = new Map(
+    (spent.results as { category_id: string; spent_cents: number; count: number }[]).map((r) => [
+      r.category_id,
+      r,
+    ]),
+  )
+  const categories: CategorySummary[] = (cats.results as unknown as Category[]).map((k) => ({
+    ...k,
+    spent_cents: spentBy.get(k.id)?.spent_cents ?? 0,
+    count: spentBy.get(k.id)?.count ?? 0,
+  }))
+  const expenseCats = categories.filter((k) => k.kind === 'expense')
+  const settingsMap = new Map(
+    (settings.results as { key: string; value: string }[]).map((r) => [r.key, r.value]),
+  )
+
+  const summary: MonthSummary = {
+    month,
+    income_cents: (income.results[0] as { total: number }).total,
+    expense_cents: expenseCats.reduce((s, k) => s + k.spent_cents, 0),
+    budget_cents: expenseCats.reduce((s, k) => s + k.budget_cents, 0),
+    categories,
+    recent: recent.results as unknown as Transaction[],
+    demo: settingsMap.get('demo') === '1',
+    last_sync: settingsMap.get('last_sync') ?? null,
+  }
+  return c.json(summary)
+})
+
+app.get('/transactions', async (c) => {
+  const month = readMonth(c.req.query('month'))
+  const [from, to] = monthRange(month)
+  const category = c.req.query('category')
+  const q = c.req.query('q')?.trim().toLowerCase()
+
+  let sql = `SELECT ${TX_COLUMNS} FROM transactions WHERE booked_at >= ? AND booked_at < ?`
+  const params: (string | number)[] = [from, to]
+  if (category) {
+    sql += category === 'autres' ? ` AND (category_id = ? OR category_id IS NULL)` : ` AND category_id = ?`
+    params.push(category)
+  }
+  if (q) {
+    sql += ` AND (LOWER(label) LIKE ? OR LOWER(COALESCE(merchant, '')) LIKE ?)`
+    params.push(`%${q}%`, `%${q}%`)
+  }
+  sql += ' ORDER BY booked_at DESC, created_at DESC'
+  const { results } = await c.env.DB.prepare(sql).bind(...params).all<Transaction>()
+  return c.json(results)
+})
+
+app.get('/categories', async (c) => {
+  const { results } = await c.env.DB.prepare('SELECT * FROM categories ORDER BY sort').all<Category>()
+  return c.json(results)
+})
+
+/** Change la catégorie d'une opération ; `remember` crée une règle pour ce commerçant. */
+app.patch('/transactions/:id', async (c) => {
+  const id = c.req.param('id')
+  const body = await c.req.json<{ category_id?: string; remember?: boolean }>()
+  if (!body.category_id) return c.json({ error: 'category_id manquant' }, 400)
+  const db = c.env.DB
+
+  const cat = await db.prepare('SELECT id FROM categories WHERE id = ?').bind(body.category_id).first()
+  if (!cat) return c.json({ error: 'catégorie inconnue' }, 400)
+  const tx = await db
+    .prepare('SELECT merchant, label FROM transactions WHERE id = ?')
+    .bind(id)
+    .first<{ merchant: string | null; label: string }>()
+  if (!tx) return c.json({ error: 'opération introuvable' }, 404)
+
+  const stmts = [
+    db
+      .prepare(
+        `UPDATE transactions SET category_id = ?, category_source = 'manual', updated_at = datetime('now') WHERE id = ?`,
+      )
+      .bind(body.category_id, id),
+  ]
+  if (body.remember) {
+    const pattern = (tx.merchant ?? tx.label).toLowerCase()
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO rules (pattern, category_id) VALUES (?, ?)
+           ON CONFLICT(pattern) DO UPDATE SET category_id = excluded.category_id`,
+        )
+        .bind(pattern, body.category_id),
+      db
+        .prepare(
+          `UPDATE transactions SET category_id = ?, category_source = 'rule', updated_at = datetime('now')
+           WHERE id != ? AND category_source != 'manual' AND LOWER(COALESCE(merchant, label)) = ?`,
+        )
+        .bind(body.category_id, id, pattern),
+    )
+  }
+  await db.batch(stmts)
+  return c.json({ ok: true })
+})
+
+app.put('/categories/:id/budget', async (c) => {
+  const body = await c.req.json<{ budget_cents?: number }>()
+  const cents = Math.round(Number(body.budget_cents))
+  if (!Number.isFinite(cents) || cents < 0 || cents > 100_000_00) {
+    return c.json({ error: 'montant invalide' }, 400)
+  }
+  const res = await c.env.DB.prepare('UPDATE categories SET budget_cents = ? WHERE id = ?')
+    .bind(cents, c.req.param('id'))
+    .run()
+  if (!res.meta.changes) return c.json({ error: 'catégorie inconnue' }, 404)
+  return c.json({ ok: true })
+})
+
+app.get('/settings', async (c) => {
+  const { results } = await c.env.DB.prepare('SELECT key, value FROM settings').all<{
+    key: string
+    value: string
+  }>()
+  return c.json(Object.fromEntries(results.map((r) => [r.key, r.value])))
+})
+
+app.notFound((c) => c.json({ error: 'introuvable' }, 404))
+
+export default {
+  fetch: app.fetch,
+  // Synchro planifiée avec Revolut : branchée à l'étape « Connexion Revolut ».
+  async scheduled(_event: ScheduledController, _env: Env, _ctx: ExecutionContext) {},
+} satisfies ExportedHandler<Env>
