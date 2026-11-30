@@ -1,10 +1,12 @@
 import {
   ArrowDownLeft,
   ArrowLeftRight,
+  Cat,
   CircleDashed,
   HeartPulse,
   House,
   Repeat,
+  Rocket,
   ShoppingBag,
   ShoppingCart,
   Sparkles,
@@ -25,6 +27,8 @@ const ICONS: Record<string, LucideIcon> = {
   'circle-dashed': CircleDashed,
   'arrow-down-left': ArrowDownLeft,
   'arrow-left-right': ArrowLeftRight,
+  cat: Cat,
+  rocket: Rocket,
 }
 
 export function CategoryIcon({ icon, size = 18, color }: { icon: string; size?: number; color?: string }) {
