@@ -309,6 +309,7 @@ function Setup({ st, reload }: { st: BankStatus; reload: () => void }) {
         </Step>
       </ol>
       {error && <p className="mt-3 text-center text-sm text-bad">{error}</p>}
+      {!error && st.last_error && <p className="mt-3 text-center text-xs text-bad">Dernier souci : {st.last_error}</p>}
     </section>
   )
 }

@@ -382,7 +382,11 @@ bank.post('/connect', async (c) => {
     await db.batch(put(db, { auth_state: JSON.stringify({ state, exp: Date.now() + 20 * 60_000, valid_until: validUntil }) }))
     return c.json({ url: r.url })
   } catch (e) {
-    const msg = e instanceof EbError ? `${e.message} (${e.code})` : 'Enable Banking ne répond pas.'
+    console.error('connexion Enable Banking', e)
+    const msg =
+      e instanceof EbError
+        ? `${e.message} (${e.code})`
+        : `Enable Banking ne répond pas (${e instanceof Error ? e.message : String(e)}).`
     return c.json({ error: msg }, 502)
   }
 })
@@ -428,7 +432,10 @@ bank.get('/callback', async (c) => {
         last_error_at: undefined,
       }),
     )
-  } catch {
+  } catch (e) {
+    console.error('retour Enable Banking', e)
+    const msg = e instanceof EbError ? `${e.code}: ${e.message}` : e instanceof Error ? e.message : String(e)
+    await db.batch(put(db, { last_error: `Connexion : ${msg}`, last_error_at: new Date().toISOString() }))
     return back('error')
   }
   // Juste après l'autorisation, la banque donne le plus d'historique possible
