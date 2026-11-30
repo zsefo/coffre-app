@@ -2,6 +2,8 @@ import { Hono } from 'hono'
 import { secureHeaders } from 'hono/secure-headers'
 import { LOGO_DOMAINS } from '../shared/brands'
 import type { Category } from '../shared/types'
+import { assistant } from './assistant/routes'
+import { dailyNote } from './assistant/daily'
 import { auth, requireSession } from './auth'
 import { bank, syncBank } from './bank'
 import { autoCategory } from './categorize'
@@ -15,6 +17,8 @@ import {
   loadSubscriptions,
   loadSummary,
   readMonth,
+  setOverride,
+  setTransactionCategory,
 } from './data'
 import { runNotifications } from './notify'
 import { push } from './push'
@@ -25,6 +29,8 @@ export interface Env {
   DB: D1Database
   /** Clé à usage unique pour créer le code d'accès au premier lancement. */
   SETUP_TOKEN?: string
+  /** Seulement en développement : un faux serveur Claude local pour les essais (jamais en production). */
+  ANTHROPIC_BASE_URL?: string
 }
 
 const app = new Hono<{ Bindings: Env }>().basePath('/api')
@@ -39,6 +45,7 @@ app.use('*', requireSession)
 app.route('/auth', auth)
 app.route('/bank', bank)
 app.route('/push', push)
+app.route('/assistant', assistant)
 
 app.get('/summary', async (c) => c.json(await loadSummary(c.env.DB, readMonth(c.req.query('month')))))
 
@@ -58,44 +65,11 @@ app.get('/categories', async (c) => {
 
 /** Change la catégorie d'une opération ; `remember` crée une règle pour ce commerçant. */
 app.patch('/transactions/:id', async (c) => {
-  const id = c.req.param('id')
   const body = await c.req.json<{ category_id?: string; remember?: boolean }>()
   if (!body.category_id) return c.json({ error: 'category_id manquant' }, 400)
-  const db = c.env.DB
-
-  const cat = await db.prepare('SELECT id FROM categories WHERE id = ?').bind(body.category_id).first()
-  if (!cat) return c.json({ error: 'catégorie inconnue' }, 400)
-  const tx = await db
-    .prepare('SELECT merchant, label FROM transactions WHERE id = ?')
-    .bind(id)
-    .first<{ merchant: string | null; label: string }>()
-  if (!tx) return c.json({ error: 'opération introuvable' }, 404)
-
-  const stmts = [
-    db
-      .prepare(
-        `UPDATE transactions SET category_id = ?, category_source = 'manual', updated_at = datetime('now') WHERE id = ?`,
-      )
-      .bind(body.category_id, id),
-  ]
-  if (body.remember) {
-    const pattern = (tx.merchant ?? tx.label).toLowerCase()
-    stmts.push(
-      db
-        .prepare(
-          `INSERT INTO rules (pattern, category_id) VALUES (?, ?)
-           ON CONFLICT(pattern) DO UPDATE SET category_id = excluded.category_id`,
-        )
-        .bind(pattern, body.category_id),
-      db
-        .prepare(
-          `UPDATE transactions SET category_id = ?, category_source = 'rule', updated_at = datetime('now')
-           WHERE id != ? AND category_source != 'manual' AND LOWER(COALESCE(merchant, label)) = ?`,
-        )
-        .bind(body.category_id, id, pattern),
-    )
-  }
-  await db.batch(stmts)
+  const r = await setTransactionCategory(c.env.DB, c.req.param('id'), body.category_id, !!body.remember)
+  if (r === 'unknown_category') return c.json({ error: 'catégorie inconnue' }, 400)
+  if (r === 'not_found') return c.json({ error: 'opération introuvable' }, 404)
   return c.json({ ok: true })
 })
 
@@ -168,16 +142,6 @@ app.get('/settings', async (c) => {
 })
 
 app.get('/subscriptions', async (c) => c.json(await loadSubscriptions(c.env.DB)))
-
-async function setOverride(db: D1Database, key: string, state: 'hidden' | 'ended' | 'forced', since: string | null = null) {
-  await db
-    .prepare(
-      `INSERT INTO subscription_overrides (merchant_key, state, since) VALUES (?, ?, ?)
-       ON CONFLICT(merchant_key) DO UPDATE SET state = excluded.state, since = excluded.since, updated_at = datetime('now')`,
-    )
-    .bind(key, state, since)
-    .run()
-}
 
 /** « Ce n'est pas un abonnement » : retire ce commerçant de la liste. */
 app.post('/subscriptions/:key/hide', async (c) => {
@@ -325,7 +289,8 @@ app.notFound((c) => c.json({ error: 'introuvable' }, 404))
 
 export default {
   fetch: app.fetch,
-  // Synchro planifiée avec Revolut (4 fois par jour, voir wrangler.jsonc), puis les notifications : en arrière-plan, sans Rem
+  // Synchro planifiée avec Revolut (4 fois par jour, voir wrangler.jsonc), puis les notifications, puis le mot
+  // du jour (écrit à la première synchro après 7 h) : en arrière-plan, sans Rem
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(
       syncBank(env.DB)
@@ -333,7 +298,10 @@ export default {
         .catch((e) => console.error('synchro Revolut', e))
         .then(() => runNotifications(env.DB, { background: true }))
         .then((r) => console.log('notifications', JSON.stringify(r)))
-        .catch((e) => console.error('notifications', e)),
+        .catch((e) => console.error('notifications', e))
+        .then(() => dailyNote(env.DB, new Date(), { baseURL: env.ANTHROPIC_BASE_URL, generate: true }))
+        .then((r) => console.log('mot du jour', r.text ? 'prêt' : 'aucun'))
+        .catch((e) => console.error('mot du jour', e)),
     )
   },
 } satisfies ExportedHandler<Env>

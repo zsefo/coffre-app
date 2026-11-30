@@ -203,3 +203,56 @@ export async function loadSubscriptions(db: D1Database): Promise<Subscription[]>
   const today = new Date().toISOString().slice(0, 10)
   return detectSubscriptions(results as never, overrides, today)
 }
+
+/** Change la catégorie d'une opération ; `remember` crée une règle pour ce commerçant. */
+export async function setTransactionCategory(
+  db: D1Database,
+  id: string,
+  categoryId: string,
+  remember: boolean,
+): Promise<'ok' | 'unknown_category' | 'not_found'> {
+  const cat = await db.prepare('SELECT id FROM categories WHERE id = ?').bind(categoryId).first()
+  if (!cat) return 'unknown_category'
+  const tx = await db
+    .prepare('SELECT merchant, label FROM transactions WHERE id = ?')
+    .bind(id)
+    .first<{ merchant: string | null; label: string }>()
+  if (!tx) return 'not_found'
+
+  const stmts = [
+    db
+      .prepare(
+        `UPDATE transactions SET category_id = ?, category_source = 'manual', updated_at = datetime('now') WHERE id = ?`,
+      )
+      .bind(categoryId, id),
+  ]
+  if (remember) {
+    const pattern = (tx.merchant ?? tx.label).toLowerCase()
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO rules (pattern, category_id) VALUES (?, ?)
+           ON CONFLICT(pattern) DO UPDATE SET category_id = excluded.category_id`,
+        )
+        .bind(pattern, categoryId),
+      db
+        .prepare(
+          `UPDATE transactions SET category_id = ?, category_source = 'rule', updated_at = datetime('now')
+           WHERE id != ? AND category_source != 'manual' AND LOWER(COALESCE(merchant, label)) = ?`,
+        )
+        .bind(categoryId, id, pattern),
+    )
+  }
+  await db.batch(stmts)
+  return 'ok'
+}
+
+export async function setOverride(db: D1Database, key: string, state: 'hidden' | 'ended' | 'forced', since: string | null = null) {
+  await db
+    .prepare(
+      `INSERT INTO subscription_overrides (merchant_key, state, since) VALUES (?, ?, ?)
+       ON CONFLICT(merchant_key) DO UPDATE SET state = excluded.state, since = excluded.since, updated_at = datetime('now')`,
+    )
+    .bind(key, state, since)
+    .run()
+}
