@@ -37,3 +37,24 @@ export interface MonthSummary {
   demo: boolean
   last_sync: string | null
 }
+
+export type Cadence = 'weekly' | 'monthly' | 'quarterly' | 'yearly'
+
+export interface Subscription {
+  key: string
+  name: string
+  category_id: string | null
+  cadence: Cadence
+  /** Dernier montant prélevé (positif). */
+  amount_cents: number
+  /** Coût ramené au mois. */
+  monthly_cents: number
+  last_date: string
+  next_date: string
+  count: number
+  /** false si aucun prélèvement depuis plus longtemps que prévu (résilié ?). */
+  active: boolean
+  /** Écart entre les deux derniers prélèvements, si le prix a changé. */
+  price_change_cents: number | null
+  history: { date: string; amount_cents: number }[]
+}

@@ -74,7 +74,7 @@ export function Transactions({
               <h3 className="text-sm font-semibold text-muted">{dayLabel(day)}</h3>
               <span className="num text-sm text-muted">{signedEuros(total)}</span>
             </div>
-            <div className="rounded-3xl border border-line bg-surface p-1.5">
+            <div className="card card-sm p-1.5">
               {txs.map((tx) => (
                 <TxRow
                   key={tx.id}

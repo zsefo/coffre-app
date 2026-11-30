@@ -10,7 +10,7 @@ export function Budget({ summary, onSaved }: { summary: MonthSummary; onSaved: (
 
   return (
     <div className="space-y-5">
-      <section className="rounded-[28px] border border-line bg-surface p-6 text-center">
+      <section className="card p-6 text-center">
         <div className="text-sm font-medium text-muted">Budget mensuel total</div>
         <div className="num mt-1 text-4xl font-bold">{total > 0 ? eurosRound(total) : '—'}</div>
         <p className="mx-auto mt-3 max-w-sm text-sm text-muted">
@@ -19,7 +19,7 @@ export function Budget({ summary, onSaved }: { summary: MonthSummary; onSaved: (
         </p>
       </section>
 
-      <section className="rounded-[28px] border border-line bg-surface p-2">
+      <section className="card p-2">
         {cats.map((k) => (
           <BudgetRow key={k.id} cat={k} onSaved={onSaved} />
         ))}

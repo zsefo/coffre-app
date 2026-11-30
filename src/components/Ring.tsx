@@ -44,6 +44,8 @@ export function Ring({ value, size, stroke, color, children, delay = 0 }: RingPr
           initial={{ strokeDashoffset: c }}
           animate={{ strokeDashoffset: c * (1 - main) }}
           transition={transition}
+          className="ring-progress"
+          style={{ color: from }}
         />
         {over > 0 && (
           <motion.circle

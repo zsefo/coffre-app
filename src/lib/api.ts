@@ -32,7 +32,12 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  summary: (month: string) => req<MonthSummary>(`/summary?month=${month}`),
+  summary: (month: string) =>
+    req<MonthSummary>(`/summary?month=${month}`).then((s) => ({
+      ...s,
+      // Le thème peut redéfinir la couleur de chaque catégorie (--cat-<id>)
+      categories: s.categories.map((k) => ({ ...k, color: `var(--cat-${k.id}, ${k.color})` })),
+    })),
   transactions: (month: string, opts: { category?: string; q?: string } = {}) => {
     const p = new URLSearchParams({ month })
     if (opts.category) p.set('category', opts.category)

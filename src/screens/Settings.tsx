@@ -31,7 +31,7 @@ export function Settings({ summary, onLogout }: { summary: MonthSummary; onLogou
       </Card>
       <button
         onClick={onLogout}
-        className="flex w-full items-center justify-center gap-2 rounded-3xl border border-line bg-surface p-4 font-semibold text-bad hover:bg-surface-2"
+        className="flex w-full items-center justify-center gap-2 card card-sm p-4 font-semibold text-bad hover:bg-surface-2"
       >
         <LogOut size={18} /> Verrouiller cet appareil
       </button>
@@ -58,7 +58,7 @@ function Card({
   children: ReactNode
 }) {
   return (
-    <section className="flex gap-4 rounded-3xl border border-line bg-surface p-4">
+    <section className="flex gap-4 card card-sm p-4">
       <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-surface-2 text-accent">{icon}</span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">

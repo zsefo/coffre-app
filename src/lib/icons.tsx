@@ -37,7 +37,7 @@ export function IconBubble({ icon, color, size = 40 }: { icon: string; color: st
   return (
     <span
       className="grid shrink-0 place-items-center rounded-full"
-      style={{ width: size, height: size, background: `${color}22` }}
+      style={{ width: size, height: size, background: `color-mix(in srgb, ${color} 14%, transparent)` }}
     >
       <CategoryIcon icon={icon} color={color} size={Math.round(size * 0.45)} />
     </span>

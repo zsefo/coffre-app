@@ -28,7 +28,7 @@ export function Home({
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-6">
       {/* Cercle principal */}
-      <section className="relative overflow-hidden rounded-[28px] border border-line bg-surface p-6 lg:sticky lg:top-8 lg:row-span-2 lg:self-start">
+      <section className="relative overflow-hidden card p-6 lg:sticky lg:top-8 lg:row-span-2 lg:self-start">
         <div
           className="pointer-events-none absolute -top-24 left-1/2 h-64 w-64 -translate-x-1/2 rounded-full blur-3xl"
           style={{ background: 'var(--glow)' }}
@@ -41,8 +41,8 @@ export function Home({
             color={['var(--accent)', 'var(--accent-2)']}
           >
             <div className="text-center">
-              <div className="text-sm font-medium text-muted">Dépensé</div>
-              <div className="num text-[2.6rem] leading-tight font-bold">{eurosRound(summary.expense_cents)}</div>
+              <div className="label text-sm font-medium text-muted">Dépensé</div>
+              <div className="num font-display text-[2.6rem] leading-tight font-bold">{eurosRound(summary.expense_cents)}</div>
               <div className="text-sm text-muted">
                 {hasBudget ? `sur ${eurosRound(summary.budget_cents)}` : 'budget à définir'}
               </div>
@@ -65,7 +65,7 @@ export function Home({
 
       {/* Cercles par catégorie */}
       <section>
-        <h2 className="mb-3 px-1 text-lg font-bold">Par catégorie</h2>
+        <h2 className="font-display mb-3 px-1 text-lg font-bold">Par catégorie</h2>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {expenseCats.map((k, i) => (
             <CategoryCard key={k.id} cat={k} index={i} onClick={() => setOpenCat(k)} />
@@ -74,9 +74,9 @@ export function Home({
       </section>
 
       {/* Dernières opérations */}
-      <section className="rounded-[28px] border border-line bg-surface p-3">
+      <section className="card p-3">
         <div className="flex items-center justify-between px-2 pt-2 pb-1">
-          <h2 className="text-lg font-bold">Dernières opérations</h2>
+          <h2 className="font-display text-lg font-bold">Dernières opérations</h2>
           <button onClick={onSeeAll} className="text-sm font-semibold text-accent">
             Tout voir
           </button>
@@ -106,7 +106,7 @@ export function Home({
 function Stat({ label, value, tone }: { label: string; value: string; tone?: 'good' | 'bad' }) {
   return (
     <div className="rounded-2xl bg-surface-2 px-3 py-2.5 text-center">
-      <div className="text-xs font-medium text-muted">{label}</div>
+      <div className="label text-xs font-medium text-muted">{label}</div>
       <div className={`num mt-0.5 font-bold ${tone === 'good' ? 'text-good' : tone === 'bad' ? 'text-bad' : ''}`}>
         {value}
       </div>
@@ -124,16 +124,16 @@ function CategoryCard({ cat, index, onClick }: { cat: CategorySummary; index: nu
       transition={{ delay: 0.04 * index, duration: 0.4 }}
       whileTap={{ scale: 0.97 }}
       onClick={onClick}
-      className="flex items-center gap-3 rounded-3xl border border-line bg-surface p-3 text-left transition-colors hover:bg-surface-2"
+      className="flex items-center gap-3 card card-sm p-3 text-left transition-colors hover:bg-surface-2"
     >
       <Ring value={ratio} size={54} stroke={6} color={cat.color} delay={0.15 + 0.04 * index}>
         <CategoryIcon icon={cat.icon} color={cat.color} size={19} />
       </Ring>
       <div className="min-w-0">
         <div className="truncate text-sm font-semibold">{cat.name}</div>
-        <div className="num text-sm">
-          <span className={over ? 'font-bold text-bad' : 'font-bold'}>{eurosRound(cat.spent_cents)}</span>
-          {cat.budget_cents > 0 && <span className="text-muted"> / {eurosRound(cat.budget_cents)}</span>}
+        <div className={`num leading-snug font-bold ${over ? 'text-bad' : ''}`}>{eurosRound(cat.spent_cents)}</div>
+        <div className="num truncate text-xs text-muted">
+          {cat.budget_cents > 0 ? `sur ${eurosRound(cat.budget_cents)}` : 'sans budget'}
         </div>
       </div>
     </motion.button>

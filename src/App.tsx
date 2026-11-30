@@ -55,7 +55,7 @@ export default function App() {
       <div className="grid min-h-dvh place-items-center px-6 text-center">
         <div>
           <p className="font-semibold">Pas de connexion au serveur.</p>
-          <button onClick={check} className="mt-4 rounded-full bg-accent px-5 py-2 font-semibold text-white">
+          <button onClick={check} className="mt-4 rounded-full bg-accent px-5 py-2 font-semibold text-on-accent">
             Réessayer
           </button>
         </div>
@@ -134,10 +134,10 @@ function Main({ onLogout }: { onLogout: () => void }) {
         )}
 
         {error && !summary && (
-          <div className="rounded-3xl border border-line bg-surface p-6 text-center">
+          <div className="card card-sm p-6 text-center">
             <p className="font-semibold">Impossible de charger les données.</p>
             <p className="mt-1 text-sm text-muted">{error}</p>
-            <button onClick={reload} className="mt-4 rounded-full bg-accent px-5 py-2 font-semibold text-white">
+            <button onClick={reload} className="mt-4 rounded-full bg-accent px-5 py-2 font-semibold text-on-accent">
               Réessayer
             </button>
           </div>

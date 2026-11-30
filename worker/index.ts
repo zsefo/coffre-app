@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { secureHeaders } from 'hono/secure-headers'
 import type { Category, CategorySummary, MonthSummary, Transaction } from '../shared/types'
 import { auth, requireSession } from './auth'
+import { detectSubscriptions } from './subscriptions'
 
 export interface Env {
   DB: D1Database
@@ -181,6 +182,35 @@ app.get('/settings', async (c) => {
     value: string
   }>()
   return c.json(Object.fromEntries(results.map((r) => [r.key, r.value])))
+})
+
+app.get('/subscriptions', async (c) => {
+  const db = c.env.DB
+  const [tx, hidden] = await db.batch([
+    db.prepare(
+      `SELECT booked_at, amount_cents, merchant, label, category_id FROM transactions
+       WHERE amount_cents < 0 AND booked_at >= date('now', '-400 days')`,
+    ),
+    db.prepare(`SELECT merchant_key FROM subscription_overrides WHERE state = 'hidden'`),
+  ])
+  const today = new Date().toISOString().slice(0, 10)
+  const subs = detectSubscriptions(
+    tx.results as never,
+    new Set((hidden.results as { merchant_key: string }[]).map((r) => r.merchant_key)),
+    today,
+  )
+  return c.json(subs)
+})
+
+/** « Ce n'est pas un abonnement » : retire ce commerçant de la liste. */
+app.post('/subscriptions/:key/hide', async (c) => {
+  await c.env.DB.prepare(
+    `INSERT INTO subscription_overrides (merchant_key, state) VALUES (?, 'hidden')
+     ON CONFLICT(merchant_key) DO UPDATE SET state = 'hidden', updated_at = datetime('now')`,
+  )
+    .bind(c.req.param('key'))
+    .run()
+  return c.json({ ok: true })
 })
 
 app.notFound((c) => c.json({ error: 'introuvable' }, 404))

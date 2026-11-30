@@ -75,7 +75,7 @@ export function TxSheet({
                   className={`relative flex flex-col items-center gap-1.5 rounded-2xl border px-2 py-3 text-xs font-semibold transition-colors ${
                     active ? 'border-transparent' : 'border-line hover:bg-surface-2'
                   }`}
-                  style={active ? { background: `${k.color}26`, boxShadow: `inset 0 0 0 2px ${k.color}` } : undefined}
+                  style={active ? { background: `color-mix(in srgb, ${k.color} 15%, transparent)`, boxShadow: `inset 0 0 0 2px ${k.color}` } : undefined}
                 >
                   <CategoryIcon icon={k.icon} color={k.color} size={20} />
                   <span className="line-clamp-2 text-center leading-tight">{k.name}</span>
@@ -106,7 +106,7 @@ export function TxSheet({
           <button
             disabled={!changed || saving}
             onClick={save}
-            className="mt-5 h-12 w-full rounded-2xl bg-accent font-bold text-white transition-opacity disabled:opacity-30"
+            className="mt-5 h-12 w-full rounded-2xl bg-accent font-bold text-on-accent transition-opacity disabled:opacity-30"
           >
             {saving ? 'Enregistrement…' : 'Enregistrer'}
           </button>

@@ -1,7 +1,8 @@
 @import 'tailwindcss';
 
 @theme {
-  --font-sans: 'Manrope Variable', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: var(--ui-font);
+  --font-display: var(--display-font);
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
@@ -9,12 +10,17 @@
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
   --color-good: var(--good);
   --color-bad: var(--bad);
 }
 
+/* ---------- Thème « Nuit » (par défaut) : sombre, violet → turquoise ---------- */
 :root {
   color-scheme: dark;
+  --ui-font: 'Manrope Variable', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --display-font: var(--ui-font);
+  --num-font: var(--ui-font);
   --bg: #0b0b10;
   --surface: #14141c;
   --surface-2: #1d1d29;
@@ -23,14 +29,136 @@
   --muted: #8d8d9b;
   --accent: #8b7bff;
   --accent-2: #5eead4;
+  --on-accent: #ffffff;
   --good: #4ade80;
   --bad: #fb7185;
   --track: rgb(255 255 255 / 0.07);
   --glow: rgb(139 123 255 / 0.18);
+  --radius: 28px;
+  --radius-sm: 24px;
+  --card-shadow: none;
+  --card-blur: none;
+  --ring-glow: none;
+  --display-weight: 800;
+  --label-transform: none;
 }
 
+/* ---------- Thème « Aurora » : fond aurore boréale, cartes en verre dépoli ---------- */
+:root[data-theme='aurora'] {
+  color-scheme: dark;
+  --ui-font: 'Sora Variable', ui-sans-serif, system-ui, sans-serif;
+  --display-font: var(--ui-font);
+  --num-font: var(--ui-font);
+  --bg: #0a0618;
+  --surface: rgb(255 255 255 / 0.07);
+  --surface-2: rgb(255 255 255 / 0.1);
+  --line: rgb(255 255 255 / 0.14);
+  --ink: #ffffff;
+  --muted: rgb(255 255 255 / 0.62);
+  --accent: #ff7ad9;
+  --accent-2: #7cc7ff;
+  --on-accent: #1a0b2e;
+  --good: #7dffb3;
+  --bad: #ff8fa3;
+  --track: rgb(255 255 255 / 0.12);
+  --glow: transparent;
+  --radius: 30px;
+  --radius-sm: 26px;
+  --card-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 20px 40px -20px rgb(0 0 0 / 0.5);
+  --card-blur: blur(22px) saturate(160%);
+  --ring-glow: drop-shadow(0 0 10px rgb(255 122 217 / 0.45));
+  --logo-bg: rgb(255 255 255 / 0.12);
+  --cat-courses: #7dffb3;
+  --cat-restos: #ffb37a;
+  --cat-transport: #7cc7ff;
+  --cat-abonnements: #c9a7ff;
+  --cat-shopping: #ff7ad9;
+  --cat-loisirs: #ffe27a;
+  --cat-logement: #7affef;
+  --cat-sante: #ff8fa3;
+  --cat-autres: #d6d6f5;
+}
+
+/* ---------- Thème « Papier » : clair, crème, typo à empattements, tons terre ---------- */
+:root[data-theme='papier'] {
+  color-scheme: light;
+  --ui-font: 'Manrope Variable', ui-sans-serif, system-ui, sans-serif;
+  --display-font: 'Fraunces Variable', ui-serif, Georgia, serif;
+  --num-font: 'Fraunces Variable', ui-serif, Georgia, serif;
+  --bg: #f3ede3;
+  --surface: #fbf8f2;
+  --surface-2: #efe8dc;
+  --line: rgb(60 40 20 / 0.1);
+  --ink: #221c15;
+  --muted: #8a7f70;
+  --accent: #c2562f;
+  --accent-2: #e0a24a;
+  --on-accent: #fffaf2;
+  --good: #4f7d3a;
+  --bad: #b8322a;
+  --track: rgb(60 40 20 / 0.09);
+  --glow: transparent;
+  --radius: 22px;
+  --radius-sm: 18px;
+  --card-shadow: 0 1px 0 rgb(255 255 255 / 0.8) inset, 0 10px 30px -18px rgb(80 50 20 / 0.35);
+  --card-blur: none;
+  --ring-glow: none;
+  --display-weight: 600;
+  --logo-bg: #221c15;
+  --cat-courses: #6b8f47;
+  --cat-restos: #c2562f;
+  --cat-transport: #4a6f8a;
+  --cat-abonnements: #8a5a83;
+  --cat-shopping: #c97b84;
+  --cat-loisirs: #d49a2a;
+  --cat-logement: #3f7f7a;
+  --cat-sante: #b8322a;
+  --cat-autres: #8a7f70;
+  --cat-revenus: #4f7d3a;
+}
+
+/* ---------- Thème « Néon » : noir pur, vert électrique, chiffres en monospace ---------- */
+:root[data-theme='neon'] {
+  color-scheme: dark;
+  --ui-font: 'Space Grotesk Variable', ui-sans-serif, system-ui, sans-serif;
+  --display-font: var(--ui-font);
+  --num-font: 'JetBrains Mono Variable', ui-monospace, monospace;
+  --bg: #000000;
+  --surface: #0b0b0b;
+  --surface-2: #161616;
+  --line: rgb(255 255 255 / 0.11);
+  --ink: #f2f2f2;
+  --muted: #7a7a7a;
+  --accent: #c6ff3d;
+  --accent-2: #3dffd0;
+  --on-accent: #0a0a0a;
+  --good: #c6ff3d;
+  --bad: #ff3d6e;
+  --track: rgb(255 255 255 / 0.08);
+  --glow: rgb(198 255 61 / 0.1);
+  --radius: 16px;
+  --radius-sm: 14px;
+  --card-shadow: none;
+  --card-blur: none;
+  --ring-glow: drop-shadow(0 0 6px currentColor);
+  --display-weight: 700;
+  --label-transform: uppercase;
+  --logo-bg: #111111;
+  --cat-courses: #c6ff3d;
+  --cat-restos: #ff9d3d;
+  --cat-transport: #3dc8ff;
+  --cat-abonnements: #b03dff;
+  --cat-shopping: #ff3dc8;
+  --cat-loisirs: #fff23d;
+  --cat-logement: #3dffd0;
+  --cat-sante: #ff3d6e;
+  --cat-autres: #9a9a9a;
+}
+
+/* Thème Nuit en clair si le téléphone est en mode clair */
 @media (prefers-color-scheme: light) {
-  :root {
+  :root:not([data-theme]),
+  :root[data-theme='nuit'] {
     color-scheme: light;
     --bg: #f5f5f8;
     --surface: #ffffff;
@@ -51,15 +179,82 @@ html,
 body {
   background: var(--bg);
   color: var(--ink);
-  font-family: var(--font-sans);
+  font-family: var(--ui-font);
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
 }
 
+/* Fond aurore : taches de couleur floues, fixes */
+:root[data-theme='aurora'] body {
+  background:
+    radial-gradient(60% 45% at 15% 10%, rgb(255 92 205 / 0.55), transparent 70%),
+    radial-gradient(55% 40% at 90% 20%, rgb(92 140 255 / 0.55), transparent 70%),
+    radial-gradient(70% 50% at 50% 95%, rgb(70 230 200 / 0.35), transparent 70%),
+    #0a0618;
+  background-attachment: fixed;
+}
+
+/* Grain léger façon papier */
+:root[data-theme='papier'] body {
+  background-image: radial-gradient(rgb(60 40 20 / 0.05) 1px, transparent 1px);
+  background-size: 4px 4px;
+}
+
+.card {
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--card-shadow);
+  backdrop-filter: var(--card-blur);
+  -webkit-backdrop-filter: var(--card-blur);
+}
+.card-sm {
+  border-radius: var(--radius-sm);
+}
+.sheet {
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: 0 -20px 60px -20px rgb(0 0 0 / 0.5);
+}
+:root[data-theme='aurora'] .sheet {
+  background: rgb(30 18 60 / 0.82);
+  backdrop-filter: blur(30px) saturate(160%);
+  -webkit-backdrop-filter: blur(30px) saturate(160%);
+}
+@media (min-width: 1024px) {
+  .sheet {
+    border-radius: var(--radius);
+  }
+}
+
+.font-display,
+h1 {
+  font-family: var(--display-font);
+  font-weight: var(--display-weight);
+}
+
 .num {
+  font-family: var(--num-font);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
+}
+:root[data-theme='neon'] .num {
+  letter-spacing: -0.04em;
+}
+
+.label {
+  text-transform: var(--label-transform);
+  letter-spacing: 0.02em;
+}
+:root[data-theme='neon'] .label {
+  letter-spacing: 0.12em;
+  font-size: 0.72rem;
+}
+
+.ring-progress {
+  filter: var(--ring-glow);
 }
 
 .no-scrollbar::-webkit-scrollbar {
