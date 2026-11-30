@@ -177,8 +177,7 @@ function ImportCard({ onImported }: { onImported: () => void }) {
         <div className="min-w-0 flex-1">
           <div className="font-semibold">Importer un relevé Revolut</div>
           <p className="mt-0.5 text-sm text-muted">
-            Dans Revolut : touche ton compte, puis « ... » et « Relevé », format Excel (CSV). Chaque opération est
-            classée automatiquement, et réimporter le même relevé ne crée pas de doublons.
+            {'Dans Revolut : touche ton compte, puis «\u00a0…\u00a0» et «\u00a0Relevé\u00a0», format Excel (CSV). Chaque opération est classée automatiquement, et réimporter le même relevé ne crée pas de doublons.'}
           </p>
         </div>
       </div>
