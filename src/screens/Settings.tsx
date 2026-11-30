@@ -1,4 +1,5 @@
-import { Bell, Check, Clock, FileUp, Landmark, LogOut, Palette, ShieldCheck, Smartphone } from 'lucide-react'
+import { Bell, Check, Clock, FileUp, LogOut, Palette, ShieldCheck, Smartphone } from 'lucide-react'
+import { BankCard } from '../components/BankCard'
 import { useRef, useState, type ReactNode } from 'react'
 import { api, ApiError } from '../lib/api'
 import { shortDay } from '../lib/format'
@@ -16,20 +17,12 @@ export function Settings({
 }) {
   return (
     <div className="space-y-3">
-      <Card
-        icon={<Landmark size={20} />}
-        title="Revolut"
-        badge={summary.last_sync ? 'Connecté' : 'Pas encore connecté'}
-        badgeTone={summary.last_sync ? 'good' : undefined}
-      >
-        {summary.last_sync
-          ? `Dernière synchro : ${new Date(summary.last_sync).toLocaleString('fr-FR')}`
-          : 'Prochaine étape : relier ton compte en lecture seule via Enable Banking.'}
-      </Card>
+      <BankCard onSynced={onImported} />
       <ImportCard onImported={onImported} />
       <ThemePicker />
       <Card icon={<Clock size={20} />} title="Synchronisation">
-        4 fois par jour (9 h, 13 h, 19 h et 23 h) et à chaque ouverture de l'app.
+        Une fois Revolut connecté : 4 fois par jour (9 h, 13 h, 19 h et 23 h) et à chaque ouverture de l'app (au
+        plus toutes les 15 minutes).
       </Card>
       <Card icon={<Bell size={20} />} title="Notifications" badge="Bientôt">
         Nouvelle dépense, budget à 80 % et 100 %, bilan de la semaine.

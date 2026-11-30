@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type {
+  BankStatus,
   BudgetPlan,
   Category,
   CategoryInsights,
@@ -70,6 +71,17 @@ export const api = {
   income: (month: string) => req<IncomeSummary>(`/income?month=${month}`),
   plan: () => req<BudgetPlan>('/plan'),
   settings: () => req<Record<string, string>>('/settings'),
+  bank: () => req<BankStatus>('/bank'),
+  bankSaveKey: (private_key: string, certificate?: string) =>
+    req<{ ok: true }>('/bank/key', { method: 'POST', body: JSON.stringify({ private_key, certificate }) }),
+  bankSetApp: (app_id: string) => req<{ ok: true }>('/bank/app', { method: 'PUT', body: JSON.stringify({ app_id }) }),
+  bankConnect: () => req<{ url: string }>('/bank/connect', { method: 'POST' }),
+  bankSync: (force = false) =>
+    req<{ ok: boolean; skipped?: string; added?: number; linked?: number; removed?: number; error?: string }>(
+      '/bank/sync',
+      { method: 'POST', body: JSON.stringify({ force }) },
+    ),
+  bankDisconnect: () => req<{ ok: true }>('/bank/session', { method: 'DELETE' }),
   importRevolut: (csv: string) =>
     req<{ imported: number; rows: number; skipped: number; from: string | null; to: string | null }>('/import/revolut', {
       method: 'POST',

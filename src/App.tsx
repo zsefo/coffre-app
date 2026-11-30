@@ -24,6 +24,22 @@ const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
   { id: 'settings', label: 'Réglages', icon: <Settings2 size={22} /> },
 ]
 
+/** Messages au retour de Revolut (/?bank=…). */
+const BANK_MESSAGES: Record<string, { text: string; good?: boolean }> = {
+  ok: { text: 'Revolut est connecté : tes opérations arrivent.', good: true },
+  denied: { text: 'Connexion annulée chez Revolut.' },
+  expired: { text: 'Le lien a expiré : relance la connexion depuis Réglages.' },
+  no_account: { text: "Revolut n'a partagé aucun compte. As-tu bien lié ton compte dans Enable Banking ?" },
+  sync_error: { text: 'Revolut est connecté, mais la première synchro a échoué. Réessaie depuis Réglages.' },
+  error: { text: 'La connexion a échoué. Réessaie dans un instant.' },
+}
+
+function bankParam(): string | null {
+  const v = new URLSearchParams(window.location.search).get('bank')
+  if (v) window.history.replaceState(null, '', window.location.pathname)
+  return v
+}
+
 const TITLES: Record<Tab, string> = {
   home: 'Salut Rem',
   tx: 'Opérations',
@@ -80,7 +96,9 @@ export default function App() {
 }
 
 function Main({ onLogout }: { onLogout: () => void }) {
-  const [tab, setTabState] = useState<Tab>('home')
+  const [bankBack] = useState(bankParam)
+  const [toast, setToast] = useState(bankBack ? (BANK_MESSAGES[bankBack] ?? BANK_MESSAGES.error) : null)
+  const [tab, setTabState] = useState<Tab>(bankBack && bankBack !== 'ok' ? 'settings' : 'home')
   const setTab = (t: Tab) => {
     setTabState(t)
     window.scrollTo({ top: 0 })
@@ -94,6 +112,26 @@ function Main({ onLogout }: { onLogout: () => void }) {
     reload()
   }
   const categories = summary?.categories ?? []
+
+  // Synchro avec Revolut à l'ouverture et au retour dans l'app (le serveur en fait au plus une toutes les 15 min)
+  useEffect(() => {
+    const sync = () =>
+      api
+        .bankSync()
+        .then((r) => (r.added || r.linked || r.removed) && bump())
+        .catch(() => null)
+    sync()
+    const onVisible = () => document.visibilityState === 'visible' && sync()
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(null), 7000)
+    return () => clearTimeout(t)
+  }, [toast])
 
   return (
     <div className="min-h-dvh lg:flex">
@@ -192,6 +230,22 @@ function Main({ onLogout }: { onLogout: () => void }) {
       </nav>
 
       <TxSheet tx={openTx} categories={categories} onClose={() => setOpenTx(null)} onSaved={bump} />
+
+      <AnimatePresence>
+        {toast && (
+          <motion.button
+            onClick={() => setToast(null)}
+            initial={{ opacity: 0, y: -16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -16 }}
+            className={`fixed inset-x-4 top-[max(1rem,env(safe-area-inset-top))] z-[60] mx-auto max-w-md rounded-2xl px-4 py-3 text-center text-sm font-semibold shadow-lg ${
+              toast.good ? 'bg-good text-white' : 'bg-ink text-bg'
+            }`}
+          >
+            {toast.text}
+          </motion.button>
+        )}
+      </AnimatePresence>
     </div>
   )
 }
