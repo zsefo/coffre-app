@@ -90,7 +90,7 @@ const SWATCHES: Record<ThemeId, [string, string, string]> = {
 
 function ThemePicker() {
   const [current, setCurrent] = useState(
-    () => (document.documentElement.dataset.theme as ThemeId | undefined) ?? 'nuit',
+    () => (document.documentElement.dataset.theme as ThemeId | undefined) ?? 'papier',
   )
   return (
     <section className="card card-sm p-4">

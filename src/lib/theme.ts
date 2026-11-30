@@ -1,7 +1,7 @@
 export const THEMES = [
+  { id: 'papier', name: 'Papier' },
   { id: 'nuit', name: 'Nuit' },
   { id: 'aurora', name: 'Aurora' },
-  { id: 'papier', name: 'Papier' },
   { id: 'neon', name: 'Néon' },
 ] as const
 export type ThemeId = (typeof THEMES)[number]['id']
@@ -9,7 +9,7 @@ export type ThemeId = (typeof THEMES)[number]['id']
 const KEY = 'coffre-theme'
 const isTheme = (v: string | null): v is ThemeId => THEMES.some((t) => t.id === v)
 
-/** Thème choisi : ?theme=… dans l'adresse, sinon celui mémorisé sur l'appareil, sinon Nuit. */
+/** Thème choisi : ?theme=… dans l'adresse, sinon celui mémorisé sur l'appareil, sinon Papier. */
 export function initialTheme(): ThemeId {
   const fromUrl = new URLSearchParams(location.search).get('theme')
   if (isTheme(fromUrl)) return fromUrl
@@ -19,7 +19,7 @@ export function initialTheme(): ThemeId {
   } catch {
     /* stockage indisponible */
   }
-  return 'nuit'
+  return 'papier'
 }
 
 export function applyTheme(id: ThemeId) {
