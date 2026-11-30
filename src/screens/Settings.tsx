@@ -1,5 +1,6 @@
-import { Bell, Check, Clock, FileUp, LogOut, Palette, ShieldCheck, Smartphone } from 'lucide-react'
+import { Check, Clock, FileUp, LogOut, Palette, ShieldCheck, Smartphone } from 'lucide-react'
 import { BankCard } from '../components/BankCard'
+import { NotificationsCard } from '../components/NotificationsCard'
 import { useRef, useState, type ReactNode } from 'react'
 import { api, ApiError } from '../lib/api'
 import { shortDay } from '../lib/format'
@@ -18,14 +19,12 @@ export function Settings({
   return (
     <div className="space-y-3">
       <BankCard onSynced={onImported} />
+      <NotificationsCard />
       <ImportCard onImported={onImported} />
       <ThemePicker />
       <Card icon={<Clock size={20} />} title="Synchronisation">
         Une fois Revolut connecté : 4 fois par jour (9 h, 13 h, 19 h et 23 h) et à chaque ouverture de l'app (au
         plus toutes les 15 minutes).
-      </Card>
-      <Card icon={<Bell size={20} />} title="Notifications" badge="Bientôt">
-        Nouvelle dépense, budget à 80 % et 100 %, bilan de la semaine.
       </Card>
       <Card icon={<ShieldCheck size={20} />} title="Sécurité">
         Code à 8 chiffres, demandé une fois par appareil puis mémorisé 30 jours. Après 5 essais ratés, l'accès

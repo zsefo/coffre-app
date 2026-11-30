@@ -6,6 +6,8 @@ import type {
   CategoryInsights,
   IncomeSummary,
   MonthSummary,
+  NotifPrefs,
+  PushStatus,
   Subscription,
   Transaction,
 } from '../../shared/types'
@@ -82,6 +84,14 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ force }) },
     ),
   bankDisconnect: () => req<{ ok: true }>('/bank/session', { method: 'DELETE' }),
+  push: () => req<PushStatus>('/push'),
+  pushSubscribe: (sub: PushSubscriptionJSON) =>
+    req<{ ok: true }>('/push/subscribe', { method: 'POST', body: JSON.stringify(sub) }),
+  pushUnsubscribe: (endpoint: string) =>
+    req<{ ok: true }>('/push/unsubscribe', { method: 'POST', body: JSON.stringify({ endpoint }) }),
+  pushPrefs: (prefs: Partial<NotifPrefs>) =>
+    req<{ prefs: NotifPrefs }>('/push/prefs', { method: 'PUT', body: JSON.stringify({ prefs }) }),
+  pushTest: (endpoint?: string) => req<{ ok: true }>('/push/test', { method: 'POST', body: JSON.stringify({ endpoint }) }),
   importRevolut: (csv: string) =>
     req<{ imported: number; rows: number; skipped: number; from: string | null; to: string | null }>('/import/revolut', {
       method: 'POST',

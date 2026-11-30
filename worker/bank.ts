@@ -8,6 +8,7 @@ import { importPrivateKey, privateKeyDer } from '../shared/x509'
 import { autoCategory } from './categorize'
 import { EbError, EnableBanking, mapTransactions, pickBalance, type BankRow } from './enablebanking'
 import type { Env } from './index'
+import { runNotifications } from './notify'
 
 type State = Partial<{
   app_id: string
@@ -440,12 +441,20 @@ bank.get('/callback', async (c) => {
   }
   // Juste après l'autorisation, la banque donne le plus d'historique possible
   const first = await syncBank(db, { initial: true, psu: psuHeaders(c.req.raw) })
+  if (first.ok) afterSync(c.executionCtx, db)
   return back(first.ok ? 'ok' : 'sync_error')
 })
 
+/** Après une synchro faite app ouverte : budget dépassé, revenu reçu… (sans attendre pour répondre). */
+function afterSync(ctx: { waitUntil(p: Promise<unknown>): void }, db: D1Database) {
+  ctx.waitUntil(runNotifications(db, { background: false }).catch((e) => console.error('notifications', e)))
+}
+
 bank.post('/sync', async (c) => {
   const body = await c.req.json<{ force?: boolean }>().catch(() => ({}) as { force?: boolean })
-  return c.json(await syncBank(c.env.DB, { psu: psuHeaders(c.req.raw), force: !!body.force }))
+  const r = await syncBank(c.env.DB, { psu: psuHeaders(c.req.raw), force: !!body.force })
+  if (r.added || r.linked || r.removed) afterSync(c.executionCtx, c.env.DB)
+  return c.json(r)
 })
 
 bank.delete('/session', async (c) => {
