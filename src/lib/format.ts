@@ -1,0 +1,62 @@
+const eur2 = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' })
+const eur0 = new Intl.NumberFormat('fr-FR', {
+  style: 'currency',
+  currency: 'EUR',
+  maximumFractionDigits: 0,
+})
+
+/** 1234 → "12,34 €" */
+export const euros = (cents: number) => eur2.format(cents / 100)
+/** 123456 → "1 235 €" */
+export const eurosRound = (cents: number) => eur0.format(Math.round(cents / 100))
+/** Montant signé, avec un vrai signe moins. */
+export const signedEuros = (cents: number) =>
+  (cents < 0 ? '−' : '+') + eur2.format(Math.abs(cents) / 100)
+
+const monthFmt = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+const dayFmt = new Intl.DateTimeFormat('fr-FR', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  timeZone: 'UTC',
+})
+const shortDayFmt = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
+export const monthLabel = (month: string) => cap(monthFmt.format(new Date(`${month}-01T00:00:00Z`)))
+
+export function todayIso(): string {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+export const currentMonth = () => todayIso().slice(0, 7)
+
+export function shiftMonth(month: string, delta: number): string {
+  const [y, m] = month.split('-').map(Number)
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1))
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
+}
+
+export function dayLabel(iso: string): string {
+  const today = todayIso()
+  const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 864e5).toISOString().slice(0, 10)
+  if (iso === today) return "Aujourd'hui"
+  if (iso === yesterday) return 'Hier'
+  return cap(dayFmt.format(new Date(`${iso}T00:00:00Z`)))
+}
+
+export const shortDay = (iso: string) => {
+  const l = dayLabel(iso)
+  return l === "Aujourd'hui" || l === 'Hier' ? l : shortDayFmt.format(new Date(`${iso}T00:00:00Z`))
+}
+
+/** Jours restants dans le mois, aujourd'hui compris (0 si mois passé). */
+export function daysLeft(month: string): number {
+  const today = todayIso()
+  if (today.slice(0, 7) !== month) return month > today.slice(0, 7) ? 30 : 0
+  const [y, m] = month.split('-').map(Number)
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  return last - Number(today.slice(8)) + 1
+}
