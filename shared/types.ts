@@ -160,3 +160,20 @@ export interface BudgetPlan {
   one_offs: { label: string; amount_cents: number; booked_at: string; category_id: string }[]
   notes: string[]
 }
+
+/** État de la connexion à Revolut (via Enable Banking). La clé privée n'en sort jamais. */
+export interface BankStatus {
+  has_key: boolean
+  has_certificate: boolean
+  app_id: string | null
+  connected: boolean
+  /** Fin de l'accès accordé par Revolut (à renouveler, en général tous les 180 jours). */
+  valid_until: string | null
+  accounts: { name: string | null; currency: string; iban_end: string | null }[]
+  last_sync: string | null
+  last_error: string | null
+  expired: boolean
+  balance_cents: number | null
+  /** Adresse de retour à déclarer dans l'application Enable Banking. */
+  redirect_url: string
+}

@@ -3,6 +3,7 @@ import { secureHeaders } from 'hono/secure-headers'
 import { LOGO_DOMAINS } from '../shared/brands'
 import type { Category, CategorySummary, MonthSummary, Transaction } from '../shared/types'
 import { auth, requireSession } from './auth'
+import { bank, syncBank } from './bank'
 import { autoCategory } from './categorize'
 import { buildIncome, type MoneyRow } from './income'
 import { buildInsights } from './insights'
@@ -26,6 +27,7 @@ app.use('*', async (c, next) => {
 })
 app.use('*', requireSession)
 app.route('/auth', auth)
+app.route('/bank', bank)
 
 /** Bornes [début, fin) d'un mois AAAA-MM. */
 function monthRange(month: string): [string, string] {
@@ -462,6 +464,8 @@ app.notFound((c) => c.json({ error: 'introuvable' }, 404))
 
 export default {
   fetch: app.fetch,
-  // Synchro planifiée avec Revolut : branchée à l'étape « Connexion Revolut ».
-  async scheduled(_event: ScheduledController, _env: Env, _ctx: ExecutionContext) {},
+  // Synchro planifiée avec Revolut (4 fois par jour, voir wrangler.jsonc) : en arrière-plan, sans Rem
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(syncBank(env.DB).then((r) => console.log('synchro Revolut', JSON.stringify(r))))
+  },
 } satisfies ExportedHandler<Env>

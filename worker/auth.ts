@@ -82,6 +82,8 @@ async function hasSession(c: Parameters<MiddlewareHandler<{ Bindings: Env }>>[0]
 /** Bloque toute l'API (hors /api/auth) sans session valide. */
 export const requireSession: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
   if (c.req.path.startsWith('/api/auth/')) return next()
+  // Retour de Revolut : le cookie (SameSite=Strict) n'y est pas envoyé ; protégé par un « state » à usage unique
+  if (c.req.path === '/api/bank/callback') return next()
   if (!(await hasSession(c))) return c.json({ error: 'non connecté' }, 401)
   return next()
 }
