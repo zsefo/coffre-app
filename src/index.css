@@ -242,6 +242,9 @@ h1 {
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
 }
+.num-tab {
+  font-variant-numeric: tabular-nums;
+}
 :root[data-theme='neon'] .num {
   letter-spacing: -0.04em;
 }

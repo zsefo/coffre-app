@@ -5,9 +5,10 @@ import type { Category, CategorySummary, MonthSummary, Transaction } from '../sh
 import { auth, requireSession } from './auth'
 import { bank, syncBank } from './bank'
 import { autoCategory } from './categorize'
+import { buildEvolution } from './evolution'
 import { buildIncome, type MoneyRow } from './income'
 import { buildInsights } from './insights'
-import { runNotifications } from './notify'
+import { parisTime, runNotifications } from './notify'
 import { buildPlan } from './plan'
 import { push } from './push'
 import { CsvFormatError, parseRevolutCsv } from './revolut-csv'
@@ -261,6 +262,19 @@ app.get('/income', async (c) => {
   ])
   const ids = (kind: string) => new Set(cats.results.filter((k) => k.kind === kind).map((k) => k.id))
   return c.json(buildIncome({ month, rows, incomeCats: ids('income'), expenseCats: ids('expense'), plannedCents: planned }))
+})
+
+/** Courbes : dépenses cumulées du mois avec la limite, 12 derniers mois avec les revenus, et par catégorie. */
+app.get('/evolution', async (c) => {
+  const month = readMonth(c.req.query('month'))
+  const db = c.env.DB
+  const [from] = monthRange(shiftMonth(month, -12))
+  const [, to] = monthRange(month)
+  const [rows, cats] = await Promise.all([
+    moneyRows(db, from, to),
+    db.prepare('SELECT id, kind, budget_cents FROM categories').all<{ id: string; kind: string; budget_cents: number }>(),
+  ])
+  return c.json(buildEvolution({ month, today: parisTime(new Date()).date, rows, categories: cats.results }))
 })
 
 /** Plan de budget conseillé, à partir des revenus, des dépenses et de l'historique. */

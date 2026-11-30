@@ -4,6 +4,7 @@ import type {
   BudgetPlan,
   Category,
   CategoryInsights,
+  Evolution,
   IncomeSummary,
   MonthSummary,
   NotifPrefs,
@@ -71,6 +72,7 @@ export const api = {
   setBudgets: (budgets: Record<string, number>) =>
     req<{ ok: true }>('/budgets', { method: 'PUT', body: JSON.stringify({ budgets }) }),
   income: (month: string) => req<IncomeSummary>(`/income?month=${month}`),
+  evolution: (month: string) => req<Evolution>(`/evolution?month=${month}`),
   plan: () => req<BudgetPlan>('/plan'),
   settings: () => req<Record<string, string>>('/settings'),
   bank: () => req<BankStatus>('/bank'),
