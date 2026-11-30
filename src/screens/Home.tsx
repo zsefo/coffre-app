@@ -9,6 +9,7 @@ import { ChevronRight, Repeat } from 'lucide-react'
 import { Sheet } from '../components/Sheet'
 import { api, useData } from '../lib/api'
 import { CategoryPie } from '../components/CategoryPie'
+import { EvolutionCard } from '../components/Evolution'
 import { CategoryDetail } from './CategoryDetail'
 import { IncomeDetail } from './IncomeDetail'
 
@@ -88,6 +89,9 @@ export function Home({
           ))}
         </div>
       </section>
+
+      {/* Courbes : dépenses, limite, revenus, et par catégorie */}
+      <EvolutionCard summary={summary} onOpenCat={setOpenCat} />
 
       {/* Camembert de toutes les dépenses */}
       <CategoryPie

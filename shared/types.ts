@@ -208,3 +208,28 @@ export interface PushStatus {
   prefs: NotifPrefs
   devices: PushDevice[]
 }
+
+/** Une courbe de dépenses : cumul jour par jour du mois, mois d'avant, et total par mois. */
+export interface EvolutionSeries {
+  budget_cents: number
+  /** Cumul à la fin de chaque jour du mois (jours écoulés seulement pour le mois en cours). */
+  daily: number[]
+  /** Cumul jour par jour du mois d'avant ([] s'il n'y a pas encore d'historique). */
+  previous: number[]
+  /** Total de chaque mois de `Evolution.months`. */
+  months: number[]
+}
+
+export interface Evolution {
+  month: string
+  days: number
+  /** Jours écoulés : `days` pour un mois passé, 0 pour un mois à venir. */
+  elapsed: number
+  /** Jusqu'à 12 mois, du plus ancien au mois affiché, à partir du premier mois avec des opérations. */
+  months: string[]
+  /** Le dernier mois est-il encore en cours ? */
+  partial: boolean
+  income: number[]
+  total: EvolutionSeries & { forecast_cents: number | null }
+  categories: (EvolutionSeries & { id: string })[]
+}

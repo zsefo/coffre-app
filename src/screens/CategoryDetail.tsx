@@ -2,6 +2,7 @@ import { motion } from 'motion/react'
 import { useState } from 'react'
 import { ChevronDown, CircleCheck, Lightbulb, PiggyBank, TriangleAlert } from 'lucide-react'
 import type { Category, CategoryInsights, CategorySummary, ShareItem, Tip, Transaction } from '../../shared/types'
+import { EvolutionChart, Legend, ModeToggle, describe, useEvoMode } from '../components/Evolution'
 import { MerchantIcon } from '../components/MerchantIcon'
 import { Panel, StackedBar, shade } from '../components/Panel'
 import { Ring } from '../components/Ring'
@@ -28,6 +29,8 @@ export function CategoryDetail({
 }) {
   const { data: txs } = useData(() => api.transactions(month, { category: cat.id }), [month, cat.id])
   const { data: ins } = useData(() => api.insights(cat.id, month), [month, cat.id, cat.budget_cents])
+  const { data: evo } = useData(() => api.evolution(month), [month, cat.budget_cents, cat.spent_cents])
+  const [mode, setMode] = useEvoMode()
   const hasBudget = cat.budget_cents > 0
   const left = cat.budget_cents - cat.spent_cents
 
@@ -47,6 +50,22 @@ export function CategoryDetail({
               : `Dépassé de ${euros(-left)}`}
         </div>
       </div>
+
+      {evo && (
+        <section className="mb-3 rounded-[var(--radius-sm)] bg-surface-2 p-4">
+          <div className="flex items-center justify-between gap-3">
+            <h4 className="font-display text-base font-bold">Évolution</h4>
+            <ModeToggle mode={mode} month={month} onChange={setMode} onPanel />
+          </div>
+          <p className="mt-1 text-sm text-muted">{describe(evo, mode, cat.id)}</p>
+          <div className="mt-3">
+            <Legend evo={evo} mode={mode} categoryId={cat.id} color={cat.color} />
+          </div>
+          <div className="mt-2">
+            <EvolutionChart evo={evo} mode={mode} categoryId={cat.id} color={cat.color} surface="var(--surface-2)" height={180} />
+          </div>
+        </section>
+      )}
 
       {ins && (
         <motion.div
