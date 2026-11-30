@@ -65,12 +65,34 @@ function plan(body) {
       const target = Math.max(Math.ceil(Math.max(avg, spent) / 10) * 10, budget + 10)
       return tool(
         'proposer_budget',
-        { categorie: 'restos', montant: target, raison: `Ta moyenne des derniers mois est de ${fmt(Math.round(avg))}.` },
+        { changements: [{ categorie: 'restos', montant: target }], raison: `Ta moyenne des derniers mois est de ${fmt(Math.round(avg))}.` },
         `Ce mois-ci tu en es à **${fmt(spent)}** en restos et sorties, pour un budget de ${fmt(budget)}. Sur les derniers mois, tu y mets en moyenne ${fmt(Math.round(avg))} : le budget actuel est trop serré pour être tenu.`,
       )
     }
     case 'proposer_budget':
-      return say(`Je te propose de passer à ${r.titre?.split('→')[1]?.replace('par mois', '').trim() ?? 'ce montant'}. Valide si ça te va : ça reste dans ton budget total, et tu arrêteras de voir la catégorie dans le rouge chaque mois.`)
+      if (r.erreur && r.budgets_actuels) {
+        // Refusé (dépasse les revenus) : on reprend la hausse en piochant là où il reste de la marge
+        const raise = prev.input.changements[0]
+        const before = r.budgets_actuels.find((k) => k.id === raise.categorie)
+        const total = r.budgets_actuels.reduce((s, k) => s + k.budget_eur, 0)
+        let need = Math.ceil(total - before.budget_eur + raise.montant - Math.max(r.revenus_eur, total))
+        const cuts = []
+        for (const k of r.budgets_actuels.filter((k) => k.id !== raise.categorie && k.budget_eur > k.depense_ce_mois_eur).sort((a, b) => (b.budget_eur - b.depense_ce_mois_eur) - (a.budget_eur - a.depense_ce_mois_eur))) {
+          if (need <= 0) break
+          const cut = Math.min(need, Math.floor((k.budget_eur - k.depense_ce_mois_eur) / 5) * 5)
+          if (cut <= 0) continue
+          cuts.push({ categorie: k.id, montant: k.budget_eur - cut, nom: k.nom, cut })
+          need -= cut
+        }
+        // Pas assez de marge ailleurs : la hausse est réduite d'autant
+        const montant = Math.max(before.budget_eur, raise.montant - Math.max(0, need))
+        return tool(
+          'proposer_budget',
+          { changements: [{ categorie: raise.categorie, montant }, ...cuts.map(({ categorie, montant }) => ({ categorie, montant }))], raison: prev.input.raison },
+          `Monter les restos à ${fmt(raise.montant)} te ferait dépasser tes revenus. Je te propose ${fmt(montant)}, en reprenant ${cuts.map((c) => `${fmt(c.cut)} sur ${c.nom.toLowerCase()}`).join(' et ')}, là où tu dépenses moins que prévu.`,
+        )
+      }
+      return say(`Je te le propose ci-dessous. ${r.detail ?? ''} Valide si ça te va.`)
     case 'operations':
       return say(
         `Ce mois-ci, Decrocho t'a coûté **${fmt(Math.abs(r.somme_eur ?? 0))}** en ${r.trouvees ?? 0} paiement${(r.trouvees ?? 0) > 1 ? 's' : ''}.` +
