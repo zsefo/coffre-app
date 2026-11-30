@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { Category, CategoryInsights, MonthSummary, Subscription, Transaction } from '../../shared/types'
+import type {
+  BudgetPlan,
+  Category,
+  CategoryInsights,
+  IncomeSummary,
+  MonthSummary,
+  Subscription,
+  Transaction,
+} from '../../shared/types'
 
 export class ApiError extends Error {
   constructor(
@@ -57,6 +65,10 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ budget_cents }),
     }),
+  setBudgets: (budgets: Record<string, number>) =>
+    req<{ ok: true }>('/budgets', { method: 'PUT', body: JSON.stringify({ budgets }) }),
+  income: (month: string) => req<IncomeSummary>(`/income?month=${month}`),
+  plan: () => req<BudgetPlan>('/plan'),
   settings: () => req<Record<string, string>>('/settings'),
   importRevolut: (csv: string) =>
     req<{ imported: number; rows: number; skipped: number; from: string | null; to: string | null }>('/import/revolut', {

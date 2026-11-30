@@ -4,7 +4,7 @@ import type { Category, Subscription } from '../../shared/types'
 import { Sheet } from '../components/Sheet'
 import { api, useData } from '../lib/api'
 import { cadenceLabel, cadenceShortLabel, daysUntil, euros, eurosRound, shortDay, whenLabel } from '../lib/format'
-import { IconBubble } from '../lib/icons'
+import { MerchantIcon } from '../components/MerchantIcon'
 
 export function Subscriptions({ categories }: { categories: Category[] }) {
   const { data, error, reload } = useData(() => api.subscriptions(), [])
@@ -176,7 +176,7 @@ function SubList({
               onClick={() => onOpen(s)}
               className="flex w-full items-center gap-3 rounded-2xl px-2 py-2.5 text-left hover:bg-surface-2"
             >
-              <IconBubble icon={k?.icon ?? 'repeat'} color={k?.color ?? 'var(--accent)'} />
+              <MerchantIcon name={s.name} icon={k?.icon ?? 'repeat'} color={k?.color ?? 'var(--accent)'} />
               <div className="min-w-0 flex-1">
                 <div className="truncate font-semibold">{s.name}</div>
                 <div className="truncate text-sm text-muted">
@@ -205,7 +205,7 @@ function SubDetail({ sub, category, onHide }: { sub: Subscription; category?: Ca
   return (
     <div>
       <div className="flex flex-col items-center pb-5 text-center">
-        <IconBubble icon={category?.icon ?? 'repeat'} color={category?.color ?? 'var(--accent)'} size={64} />
+        <MerchantIcon name={sub.name} icon={category?.icon ?? 'repeat'} color={category?.color ?? 'var(--accent)'} size={64} />
         <h3 className="font-display mt-3 text-xl font-bold">{sub.name}</h3>
         <div className="num mt-1 text-3xl font-bold">{euros(sub.amount_cents)}</div>
         <div className="text-sm text-muted">{cadenceLabel(sub.cadence)}</div>
