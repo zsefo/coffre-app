@@ -4,11 +4,13 @@ import type { Category, CategorySummary, MonthSummary, Subscription, Transaction
 import { Ring } from '../components/Ring'
 import { TxRow } from '../components/TxRow'
 import { CategoryIcon } from '../lib/icons'
-import { daysLeft, daysUntil, euros, eurosRound, whenLabel } from '../lib/format'
+import { daysLeft, daysUntil, euros, eurosRound, monthLabel, whenLabel } from '../lib/format'
 import { ChevronRight, Repeat } from 'lucide-react'
 import { Sheet } from '../components/Sheet'
 import { api, useData } from '../lib/api'
+import { CategoryPie } from '../components/CategoryPie'
 import { CategoryDetail } from './CategoryDetail'
+import { IncomeDetail } from './IncomeDetail'
 
 export function Home({
   summary,
@@ -25,6 +27,7 @@ export function Home({
 }) {
   const { data: subs } = useData(() => api.subscriptions(), [summary.month])
   const [openCatId, setOpenCat] = useState<string | null>(null)
+  const [incomeOpen, setIncomeOpen] = useState(false)
   const cats = summary.categories
   // Relu dans le résumé pour suivre un changement de budget fait depuis la fiche
   const openCat = cats.find((k) => k.id === openCatId) ?? null
@@ -70,7 +73,7 @@ export function Home({
               label="Par jour"
               value={hasBudget && left > 0 && days > 0 ? eurosRound(left / days) : '—'}
             />
-            <Stat label="Revenus" value={eurosRound(summary.income_cents)} tone="good" />
+            <Stat label="Revenus" value={eurosRound(summary.income_cents)} tone="good" onClick={() => setIncomeOpen(true)} />
           </div>
           {subs && subs.some((s) => s.active) && <SubsTeaser subs={subs} onClick={onSubs} />}
         </div>
@@ -85,6 +88,13 @@ export function Home({
           ))}
         </div>
       </section>
+
+      {/* Camembert de toutes les dépenses */}
+      <CategoryPie
+        categories={cats}
+        monthName={monthLabel(summary.month).split(' ')[0].toLowerCase()}
+        onOpen={setOpenCat}
+      />
 
       {/* Dernières opérations */}
       <section className="card p-3">
@@ -105,6 +115,10 @@ export function Home({
         )}
       </section>
 
+      <Sheet open={incomeOpen} onClose={() => setIncomeOpen(false)}>
+        {incomeOpen && <IncomeDetail month={summary.month} byId={byId} onOpenTx={onOpenTx} />}
+      </Sheet>
+
       <Sheet open={!!openCat} onClose={() => setOpenCat(null)}>
         {openCat && (
           <CategoryDetail
@@ -120,14 +134,37 @@ export function Home({
   )
 }
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: 'good' | 'bad' }) {
-  return (
-    <div className="rounded-2xl bg-surface-2 px-3 py-2.5 text-center">
-      <div className="label text-xs font-medium text-muted">{label}</div>
+function Stat({
+  label,
+  value,
+  tone,
+  onClick,
+}: {
+  label: string
+  value: string
+  tone?: 'good' | 'bad'
+  onClick?: () => void
+}) {
+  const body = (
+    <>
+      <div className="label flex items-center justify-center gap-0.5 text-xs font-medium text-muted">
+        {label}
+        {onClick && <ChevronRight size={12} className="-mr-1" />}
+      </div>
       <div className={`num mt-0.5 font-bold ${tone === 'good' ? 'text-good' : tone === 'bad' ? 'text-bad' : ''}`}>
         {value}
       </div>
-    </div>
+    </>
+  )
+  return onClick ? (
+    <button
+      onClick={onClick}
+      className="rounded-2xl bg-surface-2 px-3 py-2.5 text-center transition-opacity hover:opacity-85"
+    >
+      {body}
+    </button>
+  ) : (
+    <div className="rounded-2xl bg-surface-2 px-3 py-2.5 text-center">{body}</div>
   )
 }
 

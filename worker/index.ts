@@ -1,9 +1,12 @@
 import { Hono } from 'hono'
 import { secureHeaders } from 'hono/secure-headers'
+import { LOGO_DOMAINS } from '../shared/brands'
 import type { Category, CategorySummary, MonthSummary, Transaction } from '../shared/types'
 import { auth, requireSession } from './auth'
 import { autoCategory } from './categorize'
-import { buildInsights, type InsightRow } from './insights'
+import { buildIncome, type MoneyRow } from './income'
+import { buildInsights } from './insights'
+import { buildPlan } from './plan'
 import { CsvFormatError, parseRevolutCsv } from './revolut-csv'
 import { detectSubscriptions } from './subscriptions'
 
@@ -18,7 +21,8 @@ const app = new Hono<{ Bindings: Env }>().basePath('/api')
 app.use('*', secureHeaders())
 app.use('*', async (c, next) => {
   await next()
-  c.header('Cache-Control', 'no-store')
+  // Les logos peuvent rester en cache dans le navigateur ; tout le reste, jamais
+  if (!c.req.path.startsWith('/api/logo/')) c.header('Cache-Control', 'no-store')
 })
 app.use('*', requireSession)
 app.route('/auth', auth)
@@ -173,6 +177,42 @@ app.patch('/transactions/:id', async (c) => {
   return c.json({ ok: true })
 })
 
+/** Toutes les opérations de [from, to), entrées et sorties. */
+async function moneyRows(db: D1Database, from: string, to: string): Promise<MoneyRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT id, booked_at, amount_cents, currency, label, merchant, category_id, category_source, status
+       FROM transactions WHERE booked_at >= ? AND booked_at < ? ORDER BY booked_at`,
+    )
+    .bind(from, to)
+    .all<MoneyRow>()
+  return results
+}
+
+async function plannedIncome(db: D1Database): Promise<number | null> {
+  const row = await db.prepare(`SELECT value FROM settings WHERE key = 'income_cents'`).first<{ value: string }>()
+  const n = row ? Number(row.value) : NaN
+  return Number.isFinite(n) && n > 0 ? n : null
+}
+
+/** Plan de budget réaliste pour `month`, à partir de l'année écoulée. */
+async function loadPlan(db: D1Database, month: string, rows?: MoneyRow[]) {
+  const [cats, planned] = await Promise.all([
+    db.prepare('SELECT id, name, kind, budget_cents FROM categories ORDER BY sort').all<Category>(),
+    plannedIncome(db),
+  ])
+  const [from] = monthRange(shiftMonth(month, -12))
+  const [to] = monthRange(month)
+  const all = rows ?? (await moneyRows(db, from, to))
+  return buildPlan({
+    rows: all.filter((r) => r.booked_at < to),
+    categories: cats.results.filter((k) => k.kind === 'expense'),
+    incomeCats: new Set(cats.results.filter((k) => k.kind === 'income').map((k) => k.id)),
+    month,
+    plannedCents: planned,
+  })
+}
+
 /** Répartition d'une catégorie par poste et commerçant, conseils et budget conseillé. */
 app.get('/categories/:id/insights', async (c) => {
   const id = c.req.param('id')
@@ -183,24 +223,58 @@ app.get('/categories/:id/insights', async (c) => {
     .bind(id)
     .first<{ budget_cents: number }>()
   if (!cat) return c.json({ error: 'catégorie inconnue' }, 404)
-  const [from] = monthRange(shiftMonth(month, -3))
+  const current = currentMonth()
+  const [from] = monthRange(shiftMonth(month, -12))
   const [, to] = monthRange(month)
-  const { results } = await db
-    .prepare(
-      `SELECT booked_at, amount_cents, merchant, label, category_id FROM transactions
-       WHERE amount_cents < 0 AND booked_at >= ? AND booked_at < ?`,
-    )
-    .bind(from, to)
-    .all<InsightRow>()
+  const rows = await moneyRows(db, from, to)
+  // Le plan regarde toujours les mois passés, même quand on consulte un ancien mois
+  const plan = await loadPlan(db, current, month === current ? rows : undefined)
+  const p = plan.categories.find((k) => k.id === id)
+  const [recent] = monthRange(shiftMonth(month, -3))
   return c.json(
     buildInsights({
       categoryId: id,
       month,
       today: new Date().toISOString().slice(0, 10),
       budgetCents: cat.budget_cents,
-      rows: results,
+      rows: rows.filter((r) => r.amount_cents < 0 && r.booked_at >= recent),
+      plan: p ? { ...p, income_cents: plan.income_cents } : null,
     }),
   )
+})
+
+/** Tout ce qui est rentré dans le mois, par source, avec l'historique des 6 derniers mois. */
+app.get('/income', async (c) => {
+  const month = readMonth(c.req.query('month'))
+  const db = c.env.DB
+  const [from] = monthRange(shiftMonth(month, -12))
+  const [, to] = monthRange(month)
+  const [rows, cats, planned] = await Promise.all([
+    moneyRows(db, from, to),
+    db.prepare('SELECT id, kind FROM categories').all<{ id: string; kind: string }>(),
+    plannedIncome(db),
+  ])
+  const ids = (kind: string) => new Set(cats.results.filter((k) => k.kind === kind).map((k) => k.id))
+  return c.json(buildIncome({ month, rows, incomeCats: ids('income'), expenseCats: ids('expense'), plannedCents: planned }))
+})
+
+/** Plan de budget conseillé, à partir des revenus, des dépenses et de l'historique. */
+app.get('/plan', async (c) => c.json(await loadPlan(c.env.DB, currentMonth())))
+
+/** Applique plusieurs budgets d'un coup (le plan conseillé). */
+app.put('/budgets', async (c) => {
+  const body = await c.req.json<{ budgets?: Record<string, number> }>().catch(() => ({}) as { budgets?: undefined })
+  const entries = Object.entries(body.budgets ?? {})
+  if (!entries.length || entries.length > 50) return c.json({ error: 'aucun budget' }, 400)
+  const db = c.env.DB
+  const stmts = []
+  for (const [id, raw] of entries) {
+    const cents = Math.round(Number(raw))
+    if (!Number.isFinite(cents) || cents < 0 || cents > 100_000_00) return c.json({ error: 'montant invalide' }, 400)
+    stmts.push(db.prepare(`UPDATE categories SET budget_cents = ? WHERE id = ? AND kind = 'expense'`).bind(cents, id))
+  }
+  await db.batch(stmts)
+  return c.json({ ok: true })
 })
 
 app.put('/categories/:id/budget', async (c) => {
@@ -338,6 +412,49 @@ app.post('/import/revolut', async (c) => {
     skipped: parsed.skipped,
     from: dates[0] ?? null,
     to: dates[dates.length - 1] ?? null,
+  })
+})
+
+/** Types d'image acceptés pour un logo (pas de SVG : il pourrait contenir du script). */
+const LOGO_TYPES = /^image\/(png|x-icon|vnd\.microsoft\.icon|jpeg|webp|gif)$/
+
+/**
+ * Logo d'une enseigne connue, récupéré une fois puis gardé en cache. Passer par le Worker évite
+ * que le téléphone dise à Google ou DuckDuckGo chez qui tu dépenses.
+ */
+app.get('/logo/:domain', async (c) => {
+  const domain = c.req.param('domain')
+  if (!LOGO_DOMAINS.has(domain)) return c.json({ error: 'introuvable' }, 404)
+  const cache = (caches as unknown as { default: Cache }).default
+  const key = new Request(`https://logos.coffre/${domain}`)
+  let hit = await cache.match(key)
+  if (!hit) {
+    const sources = [
+      `https://www.google.com/s2/favicons?domain=${domain}&sz=128`,
+      `https://icons.duckduckgo.com/ip3/${domain}.ico`,
+    ]
+    for (const url of sources) {
+      try {
+        const r = await fetch(url, { redirect: 'follow' })
+        const type = (r.headers.get('content-type') ?? '').split(';')[0].trim()
+        if (!r.ok || !LOGO_TYPES.test(type)) continue
+        const body = await r.arrayBuffer()
+        if (body.byteLength < 100 || body.byteLength > 200_000) continue
+        hit = new Response(body, { headers: { 'content-type': type, 'cache-control': 'public, max-age=2592000' } })
+        c.executionCtx.waitUntil(cache.put(key, hit.clone()))
+        break
+      } catch {
+        // source suivante
+      }
+    }
+    if (!hit) return c.json({ error: 'introuvable' }, 404)
+  }
+  return new Response(hit.body, {
+    headers: {
+      'content-type': hit.headers.get('content-type') ?? 'image/png',
+      'cache-control': 'private, max-age=604800',
+      'x-content-type-options': 'nosniff',
+    },
   })
 })
 

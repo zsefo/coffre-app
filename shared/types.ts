@@ -106,3 +106,57 @@ export interface CategoryInsights {
   recommended: { budget_cents: number; reason: string } | null
   tips: Tip[]
 }
+
+export interface IncomeSource {
+  key: string
+  name: string
+  total_cents: number
+  count: number
+  /** A versé de l'argent au moins 2 des 3 derniers mois. */
+  regular: boolean
+  /** Moyenne mensuelle sur les 3 derniers mois, pour une source régulière. */
+  monthly_cents: number | null
+  share: number
+}
+
+export interface IncomeSummary {
+  month: string
+  total_cents: number
+  expense_cents: number
+  /** Revenus − dépenses du mois. */
+  balance_cents: number
+  planned_cents: number | null
+  /** Revenus réguliers détectés (moyenne des 3 derniers mois). */
+  regular_cents: number
+  sources: IncomeSource[]
+  history: { month: string; income_cents: number; expense_cents: number }[]
+  transactions: Transaction[]
+}
+
+export type PlanKind = 'fixe' | 'essentiel' | 'envies'
+
+export interface PlanCategory {
+  id: string
+  kind: PlanKind
+  /** Dépense habituelle par mois (moyenne des derniers mois, hors achats ponctuels). */
+  typical_cents: number
+  budget_cents: number
+  current_budget_cents: number
+}
+
+export interface BudgetPlan {
+  /** Revenus retenus pour le plan (ceux réglés à la main, sinon ceux détectés). */
+  income_cents: number
+  income_source: 'planned' | 'detected'
+  detected_income_cents: number
+  months: string[]
+  typical_total_cents: number
+  plan_total_cents: number
+  /** Ce qui reste chaque mois avec le plan (négatif si impossible de tenir). */
+  savings_cents: number
+  /** Argent pris (positif) ou mis (négatif) sur l'épargne par mois, en moyenne. */
+  savings_flow_cents: number
+  categories: PlanCategory[]
+  one_offs: { label: string; amount_cents: number; booked_at: string; category_id: string }[]
+  notes: string[]
+}

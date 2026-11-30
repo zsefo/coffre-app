@@ -1,4 +1,4 @@
-import type { CategoryInsights, MerchantShare, ShareItem, Tip } from '../shared/types'
+import type { CategoryInsights, MerchantShare, PlanCategory, ShareItem, Tip } from '../shared/types'
 import { merchantKey } from './subscriptions'
 
 export interface InsightRow {
@@ -117,6 +117,18 @@ const pct = (x: number) => `${Math.round(x * 100)} %`
 const round10 = (cents: number) => Math.max(1000, Math.round(cents / 1000) * 1000)
 const ceil10 = (cents: number) => Math.max(1000, Math.ceil(cents / 1000) * 1000)
 
+/** Pourquoi le plan prévoit ce budget, en une phrase. */
+function planReason(p: PlanCategory & { income_cents: number }): string {
+  const habit = `D'habitude, tu y dépenses ${eur(Math.round(p.typical_cents / 100) * 100)} par mois (hors achats ponctuels)`
+  if (p.typical_cents === 0) return `Le plan garde ${eur(p.budget_cents)} ici, en tenant compte de tes revenus.`
+  if (p.kind === 'fixe') return `${habit}. Ce sont des dépenses fixes : le plan prévoit de quoi les couvrir.`
+  if (p.kind === 'essentiel') return `${habit}. Le plan vise un peu moins, sans toucher à l'essentiel.`
+  if (p.budget_cents < p.typical_cents * 0.95) {
+    return `${habit}. Avec tes ${eur(p.income_cents)} de revenus et tes dépenses fixes, c'est ce que le plan peut laisser ici.`
+  }
+  return `${habit}. Ça rentre dans tes ${eur(p.income_cents)} de revenus avec le reste du plan.`
+}
+
 function listNames(names: string[]): string {
   if (names.length <= 1) return names[0] ?? ''
   return `${names.slice(0, -1).join(', ')} et ${names[names.length - 1]}`
@@ -156,6 +168,8 @@ export function buildInsights(input: {
   budgetCents: number
   /** Toutes les dépenses des 3 mois précédents et du mois affiché, toutes catégories. */
   rows: InsightRow[]
+  /** La ligne du plan de budget pour cette catégorie, avec les revenus retenus. */
+  plan?: (PlanCategory & { income_cents: number }) | null
 }): CategoryInsights {
   const { categoryId, month, today, budgetCents: budget } = input
   const catOf = (r: InsightRow) => r.category_id ?? 'autres'
@@ -312,6 +326,22 @@ export function buildInsights(input: {
     }
   }
 
+  // Part des revenus
+  const plan = input.plan
+  if (plan && plan.income_cents > 0 && plan.typical_cents > 0) {
+    const share = plan.typical_cents / plan.income_cents
+    if (share >= 0.08) {
+      tips.push({
+        id: 'revenus',
+        tone: plan.kind === 'envies' && share >= 0.2 ? 'warn' : 'info',
+        title: `${pct(share)} de tes revenus`,
+        text:
+          `Tu y mets ${eur(Math.round(plan.typical_cents / 100) * 100)} par mois en moyenne, sur ${eur(plan.income_cents)} de revenus.` +
+          (plan.kind === 'envies' && share >= 0.2 ? ' C\'est une grosse part pour des dépenses qu\'on peut choisir.' : ''),
+      })
+    }
+  }
+
   // 3. Conseils propres à la catégorie
   const delivery = group('livraison')
   if (delivery && delivery.count >= 2) {
@@ -404,7 +434,9 @@ export function buildInsights(input: {
     base = projection
     baseText = `À ton rythme actuel, tu finiras vers ${eur(projection)}`
   }
-  if (base !== null && base > 0) {
+  if (plan && plan.budget_cents > 0) {
+    recommended = { budget_cents: plan.budget_cents, reason: planReason(plan) }
+  } else if (base !== null && base > 0) {
     recommended = TRIMMABLE.has(categoryId)
       ? { budget_cents: round10(base * 0.9), reason: `${baseText}. Viser 10 % de moins, c'est faisable sans te priver.` }
       : FIXED.has(categoryId)

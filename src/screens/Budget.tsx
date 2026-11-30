@@ -1,7 +1,9 @@
+import { motion } from 'motion/react'
 import { useEffect, useState } from 'react'
-import type { CategorySummary, MonthSummary } from '../../shared/types'
-import { api } from '../lib/api'
-import { eurosRound } from '../lib/format'
+import { ArrowRight, ChevronDown, CircleCheck, Sparkles } from 'lucide-react'
+import type { BudgetPlan, CategorySummary, MonthSummary, PlanKind } from '../../shared/types'
+import { api, useData } from '../lib/api'
+import { eurosRound, monthShort } from '../lib/format'
 import { IconBubble } from '../lib/icons'
 
 export function Budget({ summary, onSaved }: { summary: MonthSummary; onSaved: () => void }) {
@@ -56,11 +58,174 @@ export function Budget({ summary, onSaved }: { summary: MonthSummary; onSaved: (
         </p>
       </section>
 
+      <PlanCard summary={summary} onSaved={onSaved} />
+
       <section className="card p-2">
         {cats.map((k) => (
           <BudgetRow key={k.id} cat={k} onSaved={onSaved} />
         ))}
       </section>
+    </div>
+  )
+}
+
+const KIND_LABEL: Record<PlanKind, string> = {
+  fixe: 'Dépenses fixes',
+  essentiel: "L'essentiel",
+  envies: 'Envies',
+}
+
+/** Plan conseillé : à partir des revenus, des dépenses et de l'historique, avec un bouton pour l'appliquer. */
+function PlanCard({ summary, onSaved }: { summary: MonthSummary; onSaved: () => void }) {
+  const budgetsKey = summary.categories.map((k) => k.budget_cents).join(',')
+  const { data: plan } = useData(() => api.plan(), [budgetsKey, summary.planned_income_cents])
+  const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [showOneOffs, setShowOneOffs] = useState(false)
+  if (!plan || plan.months.length === 0) return null
+
+  const byId = new Map(summary.categories.map((k) => [k.id, k]))
+  const changes = plan.categories.filter((p) => Math.abs(p.budget_cents - p.current_budget_cents) >= 100)
+  const shown = plan.categories.filter((p) => p.budget_cents > 0 || p.typical_cents > 0)
+  const kinds = (['fixe', 'essentiel', 'envies'] as PlanKind[]).filter((kind) => shown.some((p) => p.kind === kind))
+  const period =
+    plan.months.length === 1
+      ? monthShort(plan.months[0])
+      : `${monthShort(plan.months[plan.months.length - 1])} → ${monthShort(plan.months[0])}`
+
+  async function apply(p: BudgetPlan) {
+    setState('saving')
+    try {
+      await api.setBudgets(Object.fromEntries(p.categories.map((k) => [k.id, k.budget_cents])))
+      setState('saved')
+      onSaved()
+      setTimeout(() => setState('idle'), 2500)
+    } catch {
+      setState('error')
+    }
+  }
+
+  return (
+    <section className="card p-5">
+      <div className="flex items-start gap-3">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-accent/15 text-accent">
+          <Sparkles size={19} />
+        </span>
+        <div className="min-w-0">
+          <h2 className="font-display text-lg leading-tight font-bold">Plan conseillé</h2>
+          <p className="text-sm text-muted">
+            D'après tes revenus et tes dépenses ({period})
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-4 grid grid-cols-3 gap-2">
+        <Mini label="Revenus" value={eurosRound(plan.income_cents)} />
+        <Mini label="Plan" value={eurosRound(plan.plan_total_cents)} />
+        <Mini
+          label={plan.savings_cents >= 0 ? 'De côté' : 'Il manque'}
+          value={eurosRound(Math.abs(plan.savings_cents))}
+          tone={plan.savings_cents >= 0 ? 'good' : 'bad'}
+        />
+      </div>
+
+      <ul className="mt-4 space-y-2">
+        {plan.notes.map((n, i) => (
+          <li key={i} className="flex gap-2 text-[13px] leading-snug">
+            <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+            <span>{n}</span>
+          </li>
+        ))}
+      </ul>
+
+      <div className="mt-4 space-y-3">
+        {kinds.map((kind) => (
+          <div key={kind}>
+            <div className="label mb-1 px-1 text-xs font-semibold text-muted">{KIND_LABEL[kind]}</div>
+            <div className="rounded-2xl bg-surface-2 px-3 py-1">
+              {shown
+                .filter((p) => p.kind === kind)
+                .map((p) => {
+                  const k = byId.get(p.id)
+                  const changed = Math.abs(p.budget_cents - p.current_budget_cents) >= 100
+                  return (
+                    <div key={p.id} className="flex items-center gap-2.5 py-2">
+                      {k && <IconBubble icon={k.icon} color={k.color} size={30} />}
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-semibold">{k?.name ?? p.id}</div>
+                        <div className="num text-xs text-muted">
+                          {p.typical_cents > 0 ? `d'habitude ${eurosRound(p.typical_cents)}` : 'pas de dépense récente'}
+                        </div>
+                      </div>
+                      <div className="num flex shrink-0 items-center gap-1.5 text-sm">
+                        {changed && (
+                          <>
+                            <span className="text-muted line-through">{eurosRound(p.current_budget_cents)}</span>
+                            <ArrowRight size={13} className="text-muted" />
+                          </>
+                        )}
+                        <span className="font-bold">{eurosRound(p.budget_cents)}</span>
+                      </div>
+                    </div>
+                  )
+                })}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {plan.one_offs.length > 0 && (
+        <div className="mt-3">
+          <button
+            onClick={() => setShowOneOffs(!showOneOffs)}
+            className="flex w-full items-center justify-between px-1 py-1 text-left text-sm font-semibold text-muted"
+          >
+            {plan.one_offs.length} achat{plan.one_offs.length > 1 ? 's' : ''} ponctuel{plan.one_offs.length > 1 ? 's' : ''}{' '}
+            mis à part
+            <ChevronDown size={16} className={`transition-transform ${showOneOffs ? 'rotate-180' : ''}`} />
+          </button>
+          {showOneOffs && (
+            <motion.ul initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className="overflow-hidden px-1">
+              {plan.one_offs.map((o, i) => (
+                <li key={i} className="flex items-center justify-between gap-3 py-1 text-sm">
+                  <span className="min-w-0 truncate">
+                    {o.label} <span className="text-xs text-muted">· {monthShort(o.booked_at.slice(0, 7))}</span>
+                  </span>
+                  <span className="num shrink-0 font-semibold">{eurosRound(o.amount_cents)}</span>
+                </li>
+              ))}
+            </motion.ul>
+          )}
+        </div>
+      )}
+
+      <div className="mt-4">
+        {state === 'saved' || changes.length === 0 ? (
+          <div className="flex items-center justify-center gap-2 text-sm font-semibold text-good">
+            <CircleCheck size={16} /> {state === 'saved' ? 'Plan appliqué' : 'Tes budgets suivent déjà le plan'}
+          </div>
+        ) : (
+          <button
+            onClick={() => apply(plan)}
+            disabled={state === 'saving'}
+            className="w-full rounded-full bg-accent px-4 py-3 text-sm font-semibold text-on-accent transition-opacity disabled:opacity-60"
+          >
+            {state === 'error'
+              ? 'Réessayer'
+              : `Appliquer ce plan (${changes.length} budget${changes.length > 1 ? 's' : ''} changé${changes.length > 1 ? 's' : ''})`}
+          </button>
+        )}
+      </div>
+    </section>
+  )
+}
+
+function Mini({ label, value, tone }: { label: string; value: string; tone?: 'good' | 'bad' }) {
+  return (
+    <div className="rounded-2xl bg-surface-2 px-2 py-2.5 text-center">
+      <div className="label text-xs font-medium text-muted">{label}</div>
+      <div className={`num mt-0.5 font-bold ${tone === 'good' ? 'text-good' : tone === 'bad' ? 'text-bad' : ''}`}>
+        {value}
+      </div>
     </div>
   )
 }

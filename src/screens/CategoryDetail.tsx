@@ -1,17 +1,14 @@
 import { motion } from 'motion/react'
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { ChevronDown, CircleCheck, Lightbulb, PiggyBank, TriangleAlert } from 'lucide-react'
 import type { Category, CategoryInsights, CategorySummary, ShareItem, Tip, Transaction } from '../../shared/types'
+import { MerchantIcon } from '../components/MerchantIcon'
+import { Panel, StackedBar, shade } from '../components/Panel'
 import { Ring } from '../components/Ring'
 import { TxRow } from '../components/TxRow'
 import { CategoryIcon } from '../lib/icons'
 import { api, useData } from '../lib/api'
 import { euros, eurosRound, monthShort } from '../lib/format'
-
-/** Teintes dégradées d'une même couleur, pour les parts d'une catégorie. */
-const MIX = [100, 74, 54, 40, 29, 21]
-const shade = (color: string, i: number) =>
-  `color-mix(in oklab, ${color} ${MIX[Math.min(i, MIX.length - 1)]}%, var(--surface-2))`
 
 const pct = (x: number) => `${Math.round(x * 100)} %`
 const times = (n: number) => `${n} fois`
@@ -58,7 +55,7 @@ export function CategoryDetail({
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3 }}
         >
-          {ins.merchants.length > 0 && <Breakdown ins={ins} color={cat.color} />}
+          {ins.merchants.length > 0 && <Breakdown ins={ins} color={cat.color} icon={cat.icon} />}
           {ins.food && <FoodSplit food={ins.food} />}
           {ins.tips.length > 0 && <Tips tips={ins.tips} />}
           {ins.recommended && <Recommended ins={ins} cat={cat} color={cat.color} onSaved={onBudgetSaved} />}
@@ -76,37 +73,8 @@ export function CategoryDetail({
   )
 }
 
-function Panel({ title, aside, children }: { title: string; aside?: string; children: ReactNode }) {
-  return (
-    <section className="rounded-[var(--radius-sm)] bg-surface-2 p-4">
-      <div className="mb-3 flex items-baseline justify-between gap-3">
-        <h4 className="font-display text-base font-bold">{title}</h4>
-        {aside && <span className="num shrink-0 text-sm text-muted">{aside}</span>}
-      </div>
-      {children}
-    </section>
-  )
-}
-
-function StackedBar({ items, colorOf }: { items: ShareItem[]; colorOf: (item: ShareItem, i: number) => string }) {
-  return (
-    <div className="flex h-3 w-full gap-[3px] overflow-hidden rounded-full">
-      {items.map((it, i) => (
-        <motion.div
-          key={it.key}
-          className="h-full rounded-full"
-          style={{ background: colorOf(it, i) }}
-          initial={{ width: 0 }}
-          animate={{ width: `${Math.max(it.share * 100, 1.5)}%` }}
-          transition={{ duration: 0.6, delay: 0.05 * i, ease: 'easeOut' }}
-        />
-      ))}
-    </div>
-  )
-}
-
 /** Où part l'argent : par poste (avec le détail des commerçants) ou par commerçant. */
-function Breakdown({ ins, color }: { ins: CategoryInsights; color: string }) {
+function Breakdown({ ins, color, icon }: { ins: CategoryInsights; color: string; icon: string }) {
   const [open, setOpen] = useState<string | null>(null)
   const byGroup = ins.groups.length >= 2
   let items: ShareItem[] = byGroup ? ins.groups : ins.merchants
@@ -148,6 +116,7 @@ function Breakdown({ ins, color }: { ins: CategoryInsights; color: string }) {
                 className="flex w-full items-center gap-3 rounded-xl px-1 py-2 text-left enabled:hover:bg-surface"
               >
                 <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: shade(color, i) }} />
+                {!byGroup && it.key !== '_rest' && <MerchantIcon name={it.name} icon={icon} color={color} size={28} />}
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1 text-sm font-semibold">
                     <span className="truncate">{it.name}</span>
@@ -174,8 +143,11 @@ function Breakdown({ ins, color }: { ins: CategoryInsights; color: string }) {
                 >
                   {inside.map((m) => (
                     <li key={m.key} className="flex items-center justify-between gap-3 py-1.5 text-sm">
-                      <span className="min-w-0 truncate">
-                        {m.name} <span className="text-xs text-muted">· {times(m.count)}</span>
+                      <span className="flex min-w-0 items-center gap-2">
+                        <MerchantIcon name={m.name} icon={icon} color={color} size={24} />
+                        <span className="min-w-0 truncate">
+                          {m.name} <span className="text-xs text-muted">· {times(m.count)}</span>
+                        </span>
                       </span>
                       <span className="num shrink-0 font-semibold">{eurosRound(m.spent_cents)}</span>
                     </li>

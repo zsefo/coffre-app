@@ -130,4 +130,20 @@ describe('buildInsights', () => {
     expect(i.spent_cents).toBe(1200)
     expect(i.groups).toEqual([])
   })
+
+  it('prend le budget conseillé dans le plan, et parle de la part des revenus', () => {
+    const i = buildInsights({
+      categoryId: 'restos',
+      month: '2026-11',
+      today: '2026-12-02',
+      budgetCents: 12000,
+      rows: restos,
+      plan: { id: 'restos', kind: 'envies', typical_cents: 15000, budget_cents: 10500, current_budget_cents: 12000, income_cents: 51600 },
+    })
+    expect(i.recommended?.budget_cents).toBe(10500)
+    expect(i.recommended?.reason).toMatch(/revenus/)
+    const tip = i.tips.find((t) => t.id === 'revenus')
+    expect(tip?.title).toMatch(/^29\s%/)
+    expect(tip?.tone).toBe('warn')
+  })
 })

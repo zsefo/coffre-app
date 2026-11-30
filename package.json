@@ -13,6 +13,7 @@
     "db:migrate:remote": "wrangler d1 migrations apply coffre --remote",
     "db:seed-demo": "node scripts/make-demo-seed.mjs > .demo-seed.sql && wrangler d1 execute coffre --local --file .demo-seed.sql",
     "icons": "node scripts/make-icons.mjs",
+    "brand-icons": "node scripts/make-brand-icons.mjs",
     "deploy:ci": "wrangler deploy && wrangler d1 migrations apply coffre --remote",
     "test": "vitest run"
   },
@@ -35,6 +36,7 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
+    "simple-icons": "16.39.0",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
     "vite": "8.3.8",
