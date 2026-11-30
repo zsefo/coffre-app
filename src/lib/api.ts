@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { Category, MonthSummary, Transaction } from '../../shared/types'
+import type { Category, CategoryInsights, MonthSummary, Subscription, Transaction } from '../../shared/types'
 
 export class ApiError extends Error {
   constructor(
@@ -32,7 +32,12 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  summary: (month: string) => req<MonthSummary>(`/summary?month=${month}`),
+  summary: (month: string) =>
+    req<MonthSummary>(`/summary?month=${month}`).then((s) => ({
+      ...s,
+      // Le thème peut redéfinir la couleur de chaque catégorie (--cat-<id>)
+      categories: s.categories.map((k) => ({ ...k, color: `var(--cat-${k.id}, ${k.color})` })),
+    })),
   transactions: (month: string, opts: { category?: string; q?: string } = {}) => {
     const p = new URLSearchParams({ month })
     if (opts.category) p.set('category', opts.category)
@@ -45,12 +50,17 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ category_id, remember }),
     }),
+  insights: (categoryId: string, month: string) =>
+    req<CategoryInsights>(`/categories/${encodeURIComponent(categoryId)}/insights?month=${month}`),
   setBudget: (id: string, budget_cents: number) =>
     req<{ ok: true }>(`/categories/${encodeURIComponent(id)}/budget`, {
       method: 'PUT',
       body: JSON.stringify({ budget_cents }),
     }),
   settings: () => req<Record<string, string>>('/settings'),
+  subscriptions: () => req<Subscription[]>('/subscriptions'),
+  hideSubscription: (key: string) =>
+    req<{ ok: true }>(`/subscriptions/${encodeURIComponent(key)}/hide`, { method: 'POST' }),
   authStatus: () => req<AuthStatus>('/auth/status'),
   login: (pin: string) => req<{ ok: true }>('/auth/login', { method: 'POST', body: JSON.stringify({ pin }) }),
   setup: (pin: string, token: string) =>

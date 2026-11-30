@@ -37,3 +37,70 @@ export interface MonthSummary {
   demo: boolean
   last_sync: string | null
 }
+
+export type Cadence = 'weekly' | 'monthly' | 'quarterly' | 'yearly'
+
+export interface Subscription {
+  key: string
+  name: string
+  category_id: string | null
+  cadence: Cadence
+  /** Dernier montant prélevé (positif). */
+  amount_cents: number
+  /** Coût ramené au mois. */
+  monthly_cents: number
+  last_date: string
+  next_date: string
+  count: number
+  /** false si aucun prélèvement depuis plus longtemps que prévu (résilié ?). */
+  active: boolean
+  /** Écart entre les deux derniers prélèvements, si le prix a changé. */
+  price_change_cents: number | null
+  history: { date: string; amount_cents: number }[]
+}
+
+/** Une part d'une catégorie : un poste (ex. « Livraison ») ou un commerçant. */
+export interface ShareItem {
+  key: string
+  name: string
+  spent_cents: number
+  count: number
+  /** Part du total, entre 0 et 1. */
+  share: number
+}
+
+export interface MerchantShare extends ShareItem {
+  /** Poste auquel le commerçant appartient (ex. « livraison »), si la catégorie en a. */
+  group: string | null
+}
+
+export type TipTone = 'good' | 'warn' | 'info'
+
+export interface Tip {
+  id: string
+  tone: TipTone
+  title: string
+  text: string
+  /** Économie estimée par mois, quand le conseil en chiffre une. */
+  saving_cents?: number
+}
+
+export interface CategoryInsights {
+  category_id: string
+  month: string
+  spent_cents: number
+  budget_cents: number
+  /** Postes de la catégorie (vide si elle n'en a pas). */
+  groups: ShareItem[]
+  merchants: MerchantShare[]
+  /** Tout ce qui sert à manger (courses + restos), pour ces deux catégories. */
+  food: { total_cents: number; parts: ShareItem[] } | null
+  /** Jusqu'à 4 mois (ceux qui ont des opérations), du plus ancien au mois affiché. */
+  history: { month: string; spent_cents: number }[]
+  /** Moyenne des mois précédents qui ont des opérations (3 au plus). */
+  average_cents: number | null
+  /** Estimation de fin de mois au rythme actuel (mois en cours seulement). */
+  projection_cents: number | null
+  recommended: { budget_cents: number; reason: string } | null
+  tips: Tip[]
+}

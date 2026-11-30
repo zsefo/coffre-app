@@ -1,24 +1,33 @@
 import { motion } from 'motion/react'
 import { useState } from 'react'
-import type { Category, CategorySummary, MonthSummary, Transaction } from '../../shared/types'
+import type { Category, CategorySummary, MonthSummary, Subscription, Transaction } from '../../shared/types'
 import { Ring } from '../components/Ring'
 import { TxRow } from '../components/TxRow'
 import { CategoryIcon } from '../lib/icons'
-import { daysLeft, euros, eurosRound } from '../lib/format'
+import { daysLeft, daysUntil, euros, eurosRound, whenLabel } from '../lib/format'
+import { ChevronRight, Repeat } from 'lucide-react'
 import { Sheet } from '../components/Sheet'
 import { api, useData } from '../lib/api'
+import { CategoryDetail } from './CategoryDetail'
 
 export function Home({
   summary,
   onOpenTx,
   onSeeAll,
+  onSubs,
+  onBudgetSaved,
 }: {
   summary: MonthSummary
   onOpenTx: (tx: Transaction) => void
   onSeeAll: () => void
+  onSubs: () => void
+  onBudgetSaved: () => void
 }) {
-  const [openCat, setOpenCat] = useState<CategorySummary | null>(null)
+  const { data: subs } = useData(() => api.subscriptions(), [summary.month])
+  const [openCatId, setOpenCat] = useState<string | null>(null)
   const cats = summary.categories
+  // Relu dans le résumé pour suivre un changement de budget fait depuis la fiche
+  const openCat = cats.find((k) => k.id === openCatId) ?? null
   const byId = new Map<string, Category>(cats.map((k) => [k.id, k]))
   const expenseCats = cats.filter((k) => k.kind === 'expense')
   const hasBudget = summary.budget_cents > 0
@@ -28,7 +37,7 @@ export function Home({
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-6">
       {/* Cercle principal */}
-      <section className="relative overflow-hidden rounded-[28px] border border-line bg-surface p-6 lg:sticky lg:top-8 lg:row-span-2 lg:self-start">
+      <section className="relative overflow-hidden card p-6 lg:sticky lg:top-8 lg:row-span-2 lg:self-start">
         <div
           className="pointer-events-none absolute -top-24 left-1/2 h-64 w-64 -translate-x-1/2 rounded-full blur-3xl"
           style={{ background: 'var(--glow)' }}
@@ -41,8 +50,8 @@ export function Home({
             color={['var(--accent)', 'var(--accent-2)']}
           >
             <div className="text-center">
-              <div className="text-sm font-medium text-muted">Dépensé</div>
-              <div className="num text-[2.6rem] leading-tight font-bold">{eurosRound(summary.expense_cents)}</div>
+              <div className="label text-sm font-medium text-muted">Dépensé</div>
+              <div className="num font-display text-[2.6rem] leading-tight font-bold">{eurosRound(summary.expense_cents)}</div>
               <div className="text-sm text-muted">
                 {hasBudget ? `sur ${eurosRound(summary.budget_cents)}` : 'budget à définir'}
               </div>
@@ -60,23 +69,24 @@ export function Home({
             />
             <Stat label="Revenus" value={eurosRound(summary.income_cents)} tone="good" />
           </div>
+          {subs && subs.some((s) => s.active) && <SubsTeaser subs={subs} onClick={onSubs} />}
         </div>
       </section>
 
       {/* Cercles par catégorie */}
       <section>
-        <h2 className="mb-3 px-1 text-lg font-bold">Par catégorie</h2>
+        <h2 className="font-display mb-3 px-1 text-lg font-bold">Par catégorie</h2>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {expenseCats.map((k, i) => (
-            <CategoryCard key={k.id} cat={k} index={i} onClick={() => setOpenCat(k)} />
+            <CategoryCard key={k.id} cat={k} index={i} onClick={() => setOpenCat(k.id)} />
           ))}
         </div>
       </section>
 
       {/* Dernières opérations */}
-      <section className="rounded-[28px] border border-line bg-surface p-3">
+      <section className="card p-3">
         <div className="flex items-center justify-between px-2 pt-2 pb-1">
-          <h2 className="text-lg font-bold">Dernières opérations</h2>
+          <h2 className="font-display text-lg font-bold">Dernières opérations</h2>
           <button onClick={onSeeAll} className="text-sm font-semibold text-accent">
             Tout voir
           </button>
@@ -92,13 +102,17 @@ export function Home({
         )}
       </section>
 
-      <CategorySheet
-        cat={openCat}
-        month={summary.month}
-        byId={byId}
-        onClose={() => setOpenCat(null)}
-        onOpenTx={onOpenTx}
-      />
+      <Sheet open={!!openCat} onClose={() => setOpenCat(null)}>
+        {openCat && (
+          <CategoryDetail
+            cat={openCat}
+            month={summary.month}
+            byId={byId}
+            onOpenTx={onOpenTx}
+            onBudgetSaved={onBudgetSaved}
+          />
+        )}
+      </Sheet>
     </div>
   )
 }
@@ -106,7 +120,7 @@ export function Home({
 function Stat({ label, value, tone }: { label: string; value: string; tone?: 'good' | 'bad' }) {
   return (
     <div className="rounded-2xl bg-surface-2 px-3 py-2.5 text-center">
-      <div className="text-xs font-medium text-muted">{label}</div>
+      <div className="label text-xs font-medium text-muted">{label}</div>
       <div className={`num mt-0.5 font-bold ${tone === 'good' ? 'text-good' : tone === 'bad' ? 'text-bad' : ''}`}>
         {value}
       </div>
@@ -124,78 +138,47 @@ function CategoryCard({ cat, index, onClick }: { cat: CategorySummary; index: nu
       transition={{ delay: 0.04 * index, duration: 0.4 }}
       whileTap={{ scale: 0.97 }}
       onClick={onClick}
-      className="flex items-center gap-3 rounded-3xl border border-line bg-surface p-3 text-left transition-colors hover:bg-surface-2"
+      className="flex items-center gap-3 card card-sm p-3 text-left transition-colors hover:bg-surface-2"
     >
       <Ring value={ratio} size={54} stroke={6} color={cat.color} delay={0.15 + 0.04 * index}>
         <CategoryIcon icon={cat.icon} color={cat.color} size={19} />
       </Ring>
       <div className="min-w-0">
         <div className="truncate text-sm font-semibold">{cat.name}</div>
-        <div className="num text-sm">
-          <span className={over ? 'font-bold text-bad' : 'font-bold'}>{eurosRound(cat.spent_cents)}</span>
-          {cat.budget_cents > 0 && <span className="text-muted"> / {eurosRound(cat.budget_cents)}</span>}
+        <div className={`num leading-snug font-bold ${over ? 'text-bad' : ''}`}>{eurosRound(cat.spent_cents)}</div>
+        <div className="num truncate text-xs text-muted">
+          {cat.budget_cents > 0 ? `sur ${eurosRound(cat.budget_cents)}` : 'sans budget'}
         </div>
       </div>
     </motion.button>
   )
 }
 
-function CategorySheet({
-  cat,
-  month,
-  byId,
-  onClose,
-  onOpenTx,
-}: {
-  cat: CategorySummary | null
-  month: string
-  byId: Map<string, Category>
-  onClose: () => void
-  onOpenTx: (tx: Transaction) => void
-}) {
+function SubsTeaser({ subs, onClick }: { subs: Subscription[]; onClick: () => void }) {
+  const active = subs.filter((s) => s.active)
+  const monthly = active.filter((s) => s.category_id !== 'logement').reduce((t, s) => t + s.monthly_cents, 0)
+  const next = active
+    .filter((s) => daysUntil(s.next_date) >= 0)
+    .sort((a, b) => a.next_date.localeCompare(b.next_date))[0]
   return (
-    <Sheet open={!!cat} onClose={onClose}>
-      {cat && <CategoryDetail cat={cat} month={month} byId={byId} onOpenTx={onOpenTx} />}
-    </Sheet>
-  )
-}
-
-function CategoryDetail({
-  cat,
-  month,
-  byId,
-  onOpenTx,
-}: {
-  cat: CategorySummary
-  month: string
-  byId: Map<string, Category>
-  onOpenTx: (tx: Transaction) => void
-}) {
-  const { data } = useData(() => api.transactions(month, { category: cat.id }), [month, cat.id])
-  const hasBudget = cat.budget_cents > 0
-  const left = cat.budget_cents - cat.spent_cents
-  return (
-    <div>
-      <div className="flex flex-col items-center pb-4">
-        <Ring value={hasBudget ? cat.spent_cents / cat.budget_cents : 0.001} size={150} stroke={14} color={cat.color}>
-          <CategoryIcon icon={cat.icon} color={cat.color} size={40} />
-        </Ring>
-        <h3 className="mt-4 text-xl font-bold">{cat.name}</h3>
-        <div className="num mt-1 text-3xl font-bold">{euros(cat.spent_cents)}</div>
-        <div className={`mt-1 text-sm ${hasBudget && left < 0 ? 'font-semibold text-bad' : 'text-muted'}`}>
-          {!hasBudget
-            ? 'Pas encore de budget'
-            : left >= 0
-              ? `Il reste ${euros(left)} sur ${euros(cat.budget_cents)}`
-              : `Dépassé de ${euros(-left)}`}
-        </div>
-      </div>
-      <div className="-mx-2">
-        {data?.map((tx) => (
-          <TxRow key={tx.id} tx={tx} category={byId.get(tx.category_id ?? 'autres')} onClick={() => onOpenTx(tx)} />
-        ))}
-        {data?.length === 0 && <p className="py-6 text-center text-muted">Aucune dépense ce mois-ci.</p>}
-      </div>
-    </div>
+    <button
+      onClick={onClick}
+      className="mt-3 flex w-full items-center gap-3 rounded-2xl bg-surface-2 px-3 py-3 text-left transition-opacity hover:opacity-90"
+    >
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent/15 text-accent">
+        <Repeat size={18} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-semibold">
+          Abonnements · <span className="num">{eurosRound(monthly)}</span>/mois
+        </span>
+        {next && (
+          <span className="block truncate text-xs text-muted">
+            Prochain : {next.name}, {whenLabel(next.next_date)} ({euros(next.amount_cents)})
+          </span>
+        )}
+      </span>
+      <ChevronRight size={18} className="text-muted" />
+    </button>
   )
 }

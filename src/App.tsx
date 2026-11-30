@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { ChartPie, House, ListOrdered, Settings2 } from 'lucide-react'
+import { ChartPie, House, ListOrdered, Repeat, Settings2 } from 'lucide-react'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { Transaction } from '../shared/types'
 import { Logo } from './components/Logo'
@@ -11,13 +11,15 @@ import { Budget } from './screens/Budget'
 import { Home } from './screens/Home'
 import { Lock } from './screens/Lock'
 import { Settings } from './screens/Settings'
+import { Subscriptions } from './screens/Subscriptions'
 import { Transactions } from './screens/Transactions'
 
-type Tab = 'home' | 'tx' | 'budget' | 'settings'
+type Tab = 'home' | 'tx' | 'subs' | 'budget' | 'settings'
 
 const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
   { id: 'home', label: 'Accueil', icon: <House size={22} /> },
   { id: 'tx', label: 'Opérations', icon: <ListOrdered size={22} /> },
+  { id: 'subs', label: 'Abonnements', icon: <Repeat size={22} /> },
   { id: 'budget', label: 'Budget', icon: <ChartPie size={22} /> },
   { id: 'settings', label: 'Réglages', icon: <Settings2 size={22} /> },
 ]
@@ -25,6 +27,7 @@ const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
 const TITLES: Record<Tab, string> = {
   home: 'Salut Rem',
   tx: 'Opérations',
+  subs: 'Abonnements',
   budget: 'Budget',
   settings: 'Réglages',
 }
@@ -55,7 +58,7 @@ export default function App() {
       <div className="grid min-h-dvh place-items-center px-6 text-center">
         <div>
           <p className="font-semibold">Pas de connexion au serveur.</p>
-          <button onClick={check} className="mt-4 rounded-full bg-accent px-5 py-2 font-semibold text-white">
+          <button onClick={check} className="mt-4 rounded-full bg-accent px-5 py-2 font-semibold text-on-accent">
             Réessayer
           </button>
         </div>
@@ -134,10 +137,10 @@ function Main({ onLogout }: { onLogout: () => void }) {
         )}
 
         {error && !summary && (
-          <div className="rounded-3xl border border-line bg-surface p-6 text-center">
+          <div className="card card-sm p-6 text-center">
             <p className="font-semibold">Impossible de charger les données.</p>
             <p className="mt-1 text-sm text-muted">{error}</p>
-            <button onClick={reload} className="mt-4 rounded-full bg-accent px-5 py-2 font-semibold text-white">
+            <button onClick={reload} className="mt-4 rounded-full bg-accent px-5 py-2 font-semibold text-on-accent">
               Réessayer
             </button>
           </div>
@@ -152,10 +155,17 @@ function Main({ onLogout }: { onLogout: () => void }) {
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.18 }}
             >
-              {tab === 'home' && <Home summary={summary} onOpenTx={setOpenTx} onSeeAll={() => setTab('tx')} />}
+              {tab === 'home' && <Home
+                  summary={summary}
+                  onOpenTx={setOpenTx}
+                  onSeeAll={() => setTab('tx')}
+                  onSubs={() => setTab('subs')}
+                  onBudgetSaved={bump}
+                />}
               {tab === 'tx' && (
                 <Transactions month={month} categories={categories} version={version} onOpenTx={setOpenTx} />
               )}
+              {tab === 'subs' && <Subscriptions categories={categories} />}
               {tab === 'budget' && <Budget summary={summary} onSaved={bump} />}
               {tab === 'settings' && <Settings summary={summary} onLogout={onLogout} />}
             </motion.div>
@@ -165,12 +175,12 @@ function Main({ onLogout }: { onLogout: () => void }) {
 
       {/* Barre d'onglets (mobile) */}
       <nav className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg/80 backdrop-blur-xl lg:hidden">
-        <div className="mx-auto flex max-w-md justify-around px-2 pt-2">
+        <div className="mx-auto flex max-w-md px-1 pt-2">
           {TABS.map((t) => (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
-              className={`flex w-20 flex-col items-center gap-1 py-1 text-[11px] font-semibold transition-colors ${
+              className={`flex min-w-0 flex-1 flex-col items-center gap-1 py-1 text-[10.5px] font-semibold transition-colors ${
                 tab === t.id ? 'text-ink' : 'text-muted'
               }`}
             >

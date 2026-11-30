@@ -5,9 +5,9 @@ import { writeFile } from 'node:fs/promises'
 const svg = (size, { rounded, ring }) => `
 <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 64 64">
   <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-    <stop offset="0%" stop-color="#8b7bff"/><stop offset="100%" stop-color="#5eead4"/>
+    <stop offset="0%" stop-color="#c2562f"/><stop offset="100%" stop-color="#e0a24a"/>
   </linearGradient></defs>
-  <rect width="64" height="64" rx="${rounded ? 14 : 0}" fill="#14141c"/>
+  <rect width="64" height="64" rx="${rounded ? 14 : 0}" fill="#221c15"/>
   <circle cx="32" cy="32" r="${ring}" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="${ring * 0.41}"/>
   <circle cx="32" cy="32" r="${ring}" fill="none" stroke="url(#g)" stroke-width="${ring * 0.41}" stroke-linecap="round"
     stroke-dasharray="${2 * Math.PI * ring * 0.75} 999" transform="rotate(-90 32 32)"/>

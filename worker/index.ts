@@ -2,6 +2,8 @@ import { Hono } from 'hono'
 import { secureHeaders } from 'hono/secure-headers'
 import type { Category, CategorySummary, MonthSummary, Transaction } from '../shared/types'
 import { auth, requireSession } from './auth'
+import { buildInsights, type InsightRow } from './insights'
+import { detectSubscriptions } from './subscriptions'
 
 export interface Env {
   DB: D1Database
@@ -29,6 +31,12 @@ function monthRange(month: string): [string, string] {
 function currentMonth(): string {
   const now = new Date()
   return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`
+}
+
+function shiftMonth(month: string, delta: number): string {
+  const [y, m] = month.split('-').map(Number)
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1))
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
 }
 
 function readMonth(raw: string | undefined): string {
@@ -162,6 +170,36 @@ app.patch('/transactions/:id', async (c) => {
   return c.json({ ok: true })
 })
 
+/** Répartition d'une catégorie par poste et commerçant, conseils et budget conseillé. */
+app.get('/categories/:id/insights', async (c) => {
+  const id = c.req.param('id')
+  const month = readMonth(c.req.query('month'))
+  const db = c.env.DB
+  const cat = await db
+    .prepare(`SELECT budget_cents FROM categories WHERE id = ? AND kind = 'expense'`)
+    .bind(id)
+    .first<{ budget_cents: number }>()
+  if (!cat) return c.json({ error: 'catégorie inconnue' }, 404)
+  const [from] = monthRange(shiftMonth(month, -3))
+  const [, to] = monthRange(month)
+  const { results } = await db
+    .prepare(
+      `SELECT booked_at, amount_cents, merchant, label, category_id FROM transactions
+       WHERE amount_cents < 0 AND booked_at >= ? AND booked_at < ?`,
+    )
+    .bind(from, to)
+    .all<InsightRow>()
+  return c.json(
+    buildInsights({
+      categoryId: id,
+      month,
+      today: new Date().toISOString().slice(0, 10),
+      budgetCents: cat.budget_cents,
+      rows: results,
+    }),
+  )
+})
+
 app.put('/categories/:id/budget', async (c) => {
   const body = await c.req.json<{ budget_cents?: number }>()
   const cents = Math.round(Number(body.budget_cents))
@@ -181,6 +219,35 @@ app.get('/settings', async (c) => {
     value: string
   }>()
   return c.json(Object.fromEntries(results.map((r) => [r.key, r.value])))
+})
+
+app.get('/subscriptions', async (c) => {
+  const db = c.env.DB
+  const [tx, hidden] = await db.batch([
+    db.prepare(
+      `SELECT booked_at, amount_cents, merchant, label, category_id FROM transactions
+       WHERE amount_cents < 0 AND booked_at >= date('now', '-400 days')`,
+    ),
+    db.prepare(`SELECT merchant_key FROM subscription_overrides WHERE state = 'hidden'`),
+  ])
+  const today = new Date().toISOString().slice(0, 10)
+  const subs = detectSubscriptions(
+    tx.results as never,
+    new Set((hidden.results as { merchant_key: string }[]).map((r) => r.merchant_key)),
+    today,
+  )
+  return c.json(subs)
+})
+
+/** « Ce n'est pas un abonnement » : retire ce commerçant de la liste. */
+app.post('/subscriptions/:key/hide', async (c) => {
+  await c.env.DB.prepare(
+    `INSERT INTO subscription_overrides (merchant_key, state) VALUES (?, 'hidden')
+     ON CONFLICT(merchant_key) DO UPDATE SET state = 'hidden', updated_at = datetime('now')`,
+  )
+    .bind(c.req.param('key'))
+    .run()
+  return c.json({ ok: true })
 })
 
 app.notFound((c) => c.json({ error: 'introuvable' }, 404))

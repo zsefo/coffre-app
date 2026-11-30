@@ -24,7 +24,7 @@ export function Sheet({ open, onClose, children }: { open: boolean; onClose: () 
           <motion.div
             role="dialog"
             aria-modal="true"
-            className="relative max-h-[88dvh] w-full min-w-0 overflow-x-hidden overflow-y-auto rounded-t-[28px] border border-line bg-surface px-5 pt-3 pb-safe shadow-2xl lg:max-w-md lg:rounded-[28px] lg:pb-6"
+            className="sheet relative max-h-[88dvh] w-full min-w-0 overflow-x-hidden overflow-y-auto px-5 pt-3 pb-safe lg:max-w-md lg:pb-6"
             initial={{ y: '100%' }}
             animate={{ y: 0 }}
             exit={{ y: '100%' }}
