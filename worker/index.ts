@@ -1,18 +1,25 @@
 import { Hono } from 'hono'
 import { secureHeaders } from 'hono/secure-headers'
 import { LOGO_DOMAINS } from '../shared/brands'
-import type { Category, CategorySummary, MonthSummary, Transaction } from '../shared/types'
+import type { Category } from '../shared/types'
 import { auth, requireSession } from './auth'
 import { bank, syncBank } from './bank'
 import { autoCategory } from './categorize'
-import { buildEvolution } from './evolution'
-import { buildIncome, type MoneyRow } from './income'
-import { buildInsights } from './insights'
-import { parisTime, runNotifications } from './notify'
-import { buildPlan } from './plan'
+import {
+  currentMonth,
+  listTransactions,
+  loadEvolution,
+  loadIncome,
+  loadInsights,
+  loadPlan,
+  loadSubscriptions,
+  loadSummary,
+  readMonth,
+} from './data'
+import { runNotifications } from './notify'
 import { push } from './push'
 import { CsvFormatError, parseRevolutCsv } from './revolut-csv'
-import { detectSubscriptions, loadOverrides, merchantKey } from './subscriptions'
+import { merchantKey } from './subscriptions'
 
 export interface Env {
   DB: D1Database
@@ -33,107 +40,16 @@ app.route('/auth', auth)
 app.route('/bank', bank)
 app.route('/push', push)
 
-/** Bornes [début, fin) d'un mois AAAA-MM. */
-function monthRange(month: string): [string, string] {
-  const [y, m] = month.split('-').map(Number)
-  const next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`
-  return [`${month}-01`, `${next}-01`]
-}
+app.get('/summary', async (c) => c.json(await loadSummary(c.env.DB, readMonth(c.req.query('month')))))
 
-function currentMonth(): string {
-  const now = new Date()
-  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`
-}
-
-function shiftMonth(month: string, delta: number): string {
-  const [y, m] = month.split('-').map(Number)
-  const d = new Date(Date.UTC(y, m - 1 + delta, 1))
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
-}
-
-function readMonth(raw: string | undefined): string {
-  return raw && /^\d{4}-(0[1-9]|1[0-2])$/.test(raw) ? raw : currentMonth()
-}
-
-const TX_COLUMNS =
-  'id, booked_at, amount_cents, currency, label, merchant, category_id, category_source, status'
-
-app.get('/summary', async (c) => {
-  const month = readMonth(c.req.query('month'))
-  const [from, to] = monthRange(month)
-  const db = c.env.DB
-
-  const [cats, spent, income, recent, settings] = await db.batch([
-    db.prepare('SELECT * FROM categories ORDER BY sort'),
-    db
-      .prepare(
-        `SELECT COALESCE(category_id, 'autres') AS category_id, -SUM(amount_cents) AS spent_cents, COUNT(*) AS count
-         FROM transactions WHERE booked_at >= ? AND booked_at < ? AND amount_cents < 0
-         GROUP BY COALESCE(category_id, 'autres')`,
-      )
-      .bind(from, to),
-    db
-      .prepare(
-        `SELECT COALESCE(SUM(t.amount_cents), 0) AS total FROM transactions t
-         JOIN categories k ON k.id = t.category_id
-         WHERE t.booked_at >= ? AND t.booked_at < ? AND k.kind = 'income'`,
-      )
-      .bind(from, to),
-    db
-      .prepare(`SELECT ${TX_COLUMNS} FROM transactions ORDER BY booked_at DESC, created_at DESC LIMIT 8`),
-    db.prepare(`SELECT key, value FROM settings WHERE key IN ('demo', 'last_sync', 'income_cents')`),
-  ])
-
-  const spentBy = new Map(
-    (spent.results as { category_id: string; spent_cents: number; count: number }[]).map((r) => [
-      r.category_id,
-      r,
-    ]),
-  )
-  const categories: CategorySummary[] = (cats.results as unknown as Category[]).map((k) => ({
-    ...k,
-    spent_cents: spentBy.get(k.id)?.spent_cents ?? 0,
-    count: spentBy.get(k.id)?.count ?? 0,
-  }))
-  const expenseCats = categories.filter((k) => k.kind === 'expense')
-  const settingsMap = new Map(
-    (settings.results as { key: string; value: string }[]).map((r) => [r.key, r.value]),
-  )
-
-  const summary: MonthSummary = {
-    month,
-    income_cents: (income.results[0] as { total: number }).total,
-    expense_cents: expenseCats.reduce((s, k) => s + k.spent_cents, 0),
-    budget_cents: expenseCats.reduce((s, k) => s + k.budget_cents, 0),
-    planned_income_cents: settingsMap.has('income_cents') ? Number(settingsMap.get('income_cents')) : null,
-    categories,
-    recent: recent.results as unknown as Transaction[],
-    demo: settingsMap.get('demo') === '1',
-    last_sync: settingsMap.get('last_sync') ?? null,
-  }
-  return c.json(summary)
-})
-
-app.get('/transactions', async (c) => {
-  const month = readMonth(c.req.query('month'))
-  const [from, to] = monthRange(month)
-  const category = c.req.query('category')
-  const q = c.req.query('q')?.trim().toLowerCase()
-
-  let sql = `SELECT ${TX_COLUMNS} FROM transactions WHERE booked_at >= ? AND booked_at < ?`
-  const params: (string | number)[] = [from, to]
-  if (category) {
-    sql += category === 'autres' ? ` AND (category_id = ? OR category_id IS NULL)` : ` AND category_id = ?`
-    params.push(category)
-  }
-  if (q) {
-    sql += ` AND (LOWER(label) LIKE ? OR LOWER(COALESCE(merchant, '')) LIKE ?)`
-    params.push(`%${q}%`, `%${q}%`)
-  }
-  sql += ' ORDER BY booked_at DESC, created_at DESC'
-  const { results } = await c.env.DB.prepare(sql).bind(...params).all<Transaction>()
-  return c.json(results)
-})
+app.get('/transactions', async (c) =>
+  c.json(
+    await listTransactions(c.env.DB, readMonth(c.req.query('month')), {
+      category: c.req.query('category'),
+      q: c.req.query('q'),
+    }),
+  ),
+)
 
 app.get('/categories', async (c) => {
   const { results } = await c.env.DB.prepare('SELECT * FROM categories ORDER BY sort').all<Category>()
@@ -183,99 +99,17 @@ app.patch('/transactions/:id', async (c) => {
   return c.json({ ok: true })
 })
 
-/** Toutes les opérations de [from, to), entrées et sorties. */
-async function moneyRows(db: D1Database, from: string, to: string): Promise<MoneyRow[]> {
-  const { results } = await db
-    .prepare(
-      `SELECT id, booked_at, amount_cents, currency, label, merchant, category_id, category_source, status
-       FROM transactions WHERE booked_at >= ? AND booked_at < ? ORDER BY booked_at`,
-    )
-    .bind(from, to)
-    .all<MoneyRow>()
-  return results
-}
-
-async function plannedIncome(db: D1Database): Promise<number | null> {
-  const row = await db.prepare(`SELECT value FROM settings WHERE key = 'income_cents'`).first<{ value: string }>()
-  const n = row ? Number(row.value) : NaN
-  return Number.isFinite(n) && n > 0 ? n : null
-}
-
-/** Plan de budget réaliste pour `month`, à partir de l'année écoulée. */
-async function loadPlan(db: D1Database, month: string, rows?: MoneyRow[]) {
-  const [cats, planned] = await Promise.all([
-    db.prepare('SELECT id, name, kind, budget_cents FROM categories ORDER BY sort').all<Category>(),
-    plannedIncome(db),
-  ])
-  const [from] = monthRange(shiftMonth(month, -12))
-  const [to] = monthRange(month)
-  const all = rows ?? (await moneyRows(db, from, to))
-  return buildPlan({
-    rows: all.filter((r) => r.booked_at < to),
-    categories: cats.results.filter((k) => k.kind === 'expense'),
-    incomeCats: new Set(cats.results.filter((k) => k.kind === 'income').map((k) => k.id)),
-    month,
-    plannedCents: planned,
-  })
-}
-
 /** Répartition d'une catégorie par poste et commerçant, conseils et budget conseillé. */
 app.get('/categories/:id/insights', async (c) => {
-  const id = c.req.param('id')
-  const month = readMonth(c.req.query('month'))
-  const db = c.env.DB
-  const cat = await db
-    .prepare(`SELECT budget_cents FROM categories WHERE id = ? AND kind = 'expense'`)
-    .bind(id)
-    .first<{ budget_cents: number }>()
-  if (!cat) return c.json({ error: 'catégorie inconnue' }, 404)
-  const current = currentMonth()
-  const [from] = monthRange(shiftMonth(month, -12))
-  const [, to] = monthRange(month)
-  const rows = await moneyRows(db, from, to)
-  // Le plan regarde toujours les mois passés, même quand on consulte un ancien mois
-  const plan = await loadPlan(db, current, month === current ? rows : undefined)
-  const p = plan.categories.find((k) => k.id === id)
-  const [recent] = monthRange(shiftMonth(month, -3))
-  return c.json(
-    buildInsights({
-      categoryId: id,
-      month,
-      today: new Date().toISOString().slice(0, 10),
-      budgetCents: cat.budget_cents,
-      rows: rows.filter((r) => r.amount_cents < 0 && r.booked_at >= recent),
-      plan: p ? { ...p, income_cents: plan.income_cents } : null,
-    }),
-  )
+  const ins = await loadInsights(c.env.DB, c.req.param('id'), readMonth(c.req.query('month')))
+  return ins ? c.json(ins) : c.json({ error: 'catégorie inconnue' }, 404)
 })
 
 /** Tout ce qui est rentré dans le mois, par source, avec l'historique des 6 derniers mois. */
-app.get('/income', async (c) => {
-  const month = readMonth(c.req.query('month'))
-  const db = c.env.DB
-  const [from] = monthRange(shiftMonth(month, -12))
-  const [, to] = monthRange(month)
-  const [rows, cats, planned] = await Promise.all([
-    moneyRows(db, from, to),
-    db.prepare('SELECT id, kind FROM categories').all<{ id: string; kind: string }>(),
-    plannedIncome(db),
-  ])
-  const ids = (kind: string) => new Set(cats.results.filter((k) => k.kind === kind).map((k) => k.id))
-  return c.json(buildIncome({ month, rows, incomeCats: ids('income'), expenseCats: ids('expense'), plannedCents: planned }))
-})
+app.get('/income', async (c) => c.json(await loadIncome(c.env.DB, readMonth(c.req.query('month')))))
 
 /** Courbes : dépenses cumulées du mois avec la limite, 12 derniers mois avec les revenus, et par catégorie. */
-app.get('/evolution', async (c) => {
-  const month = readMonth(c.req.query('month'))
-  const db = c.env.DB
-  const [from] = monthRange(shiftMonth(month, -12))
-  const [, to] = monthRange(month)
-  const [rows, cats] = await Promise.all([
-    moneyRows(db, from, to),
-    db.prepare('SELECT id, kind, budget_cents FROM categories').all<{ id: string; kind: string; budget_cents: number }>(),
-  ])
-  return c.json(buildEvolution({ month, today: parisTime(new Date()).date, rows, categories: cats.results }))
-})
+app.get('/evolution', async (c) => c.json(await loadEvolution(c.env.DB, readMonth(c.req.query('month')))))
 
 /** Plan de budget conseillé, à partir des revenus, des dépenses et de l'historique. */
 app.get('/plan', async (c) => c.json(await loadPlan(c.env.DB, currentMonth())))
@@ -333,20 +167,7 @@ app.get('/settings', async (c) => {
   return c.json(Object.fromEntries(results.map((r) => [r.key, r.value])))
 })
 
-app.get('/subscriptions', async (c) => {
-  const db = c.env.DB
-  const [{ results }, overrides] = await Promise.all([
-    db
-      .prepare(
-        `SELECT booked_at, amount_cents, merchant, label, category_id FROM transactions
-         WHERE amount_cents < 0 AND booked_at >= date('now', '-400 days')`,
-      )
-      .all(),
-    loadOverrides(db),
-  ])
-  const today = new Date().toISOString().slice(0, 10)
-  return c.json(detectSubscriptions(results as never, overrides, today))
-})
+app.get('/subscriptions', async (c) => c.json(await loadSubscriptions(c.env.DB)))
 
 async function setOverride(db: D1Database, key: string, state: 'hidden' | 'ended' | 'forced', since: string | null = null) {
   await db
