@@ -14,7 +14,7 @@
  */
 import type { NotifPrefs, NotifType, Subscription } from '../shared/types'
 import { eur } from './insights'
-import { detectSubscriptions, merchantKey } from './subscriptions'
+import { detectSubscriptions, loadOverrides, merchantKey } from './subscriptions'
 import { generateVapid, sendPush, type PushMessage, type Vapid } from './webpush'
 
 export const DEFAULT_PREFS: NotifPrefs = {
@@ -211,7 +211,10 @@ function budgetMessages(input: NotifInput): Planned[] {
 
 function subscriptionMessages(input: NotifInput): Planned[] {
   const tomorrow = addDays(input.now.date, 1)
-  const due = input.subscriptions.filter((s) => s.active && s.next_date === tomorrow && !input.sent.has(`sub:${s.key}:${s.next_date}`))
+  // Facturé à l'usage : la date n'est qu'une estimation, on ne l'annonce pas
+  const due = input.subscriptions.filter(
+    (s) => s.active && !s.variable && s.next_date === tomorrow && !input.sent.has(`sub:${s.key}:${s.next_date}`),
+  )
   if (!due.length) return []
   const keys = due.map((s) => `sub:${s.key}:${s.next_date}`)
   if (due.length === 1) {
@@ -446,7 +449,8 @@ export async function runNotifications(db: D1Database, opts: { background: boole
   const newFrom = addDays(now.date, -5)
   const wmIncome = cfg.wm_income ?? null
   const wmExpense = cfg.wm_expense ?? null
-  const [budgets, subsTx, hidden, newRows, recent, bankRows, sentRows, maxCreated] = await db.batch([
+  const overrides = await loadOverrides(db)
+  const [budgets, subsTx, newRows, recent, bankRows, sentRows, maxCreated] = await db.batch([
     db
       .prepare(
         `SELECT k.id, k.name, k.budget_cents, COALESCE(-SUM(t.amount_cents), 0) AS spent_cents
@@ -459,7 +463,6 @@ export async function runNotifications(db: D1Database, opts: { background: boole
       `SELECT booked_at, amount_cents, merchant, label, category_id FROM transactions
        WHERE amount_cents < 0 AND booked_at >= date('now', '-400 days')`,
     ),
-    db.prepare(`SELECT merchant_key FROM subscription_overrides WHERE state = 'hidden'`),
     db
       .prepare(
         `SELECT t.id, t.amount_cents, t.label, t.merchant, t.booked_at, t.created_at, k.name AS category_name, k.kind
@@ -482,11 +485,7 @@ export async function runNotifications(db: D1Database, opts: { background: boole
   type NewRow = MoneyLine & { created_at: string; kind: string | null }
   const fresh = newRows.results as unknown as NewRow[]
   const bank = Object.fromEntries((bankRows.results as { key: string; value: string }[]).map((r) => [r.key, r.value]))
-  const subs = detectSubscriptions(
-    subsTx.results as never,
-    new Set((hidden.results as { merchant_key: string }[]).map((r) => r.merchant_key)),
-    now.date,
-  )
+  const subs = detectSubscriptions(subsTx.results as never, overrides, now.date)
   const expired = !!bank.last_error?.startsWith('EXPIRED') || (!!bank.valid_until && Date.parse(bank.valid_until) < Date.now())
 
   const planned = planNotifications({

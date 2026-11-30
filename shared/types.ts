@@ -58,7 +58,16 @@ export interface Subscription {
   active: boolean
   /** Écart entre les deux derniers prélèvements, si le prix a changé. */
   price_change_cents: number | null
-  history: { date: string; amount_cents: number }[]
+  /** Prélèvements réguliers (et achats ponctuels chez le même service, marqués extra), du plus récent au plus ancien. */
+  history: { date: string; amount_cents: number; extra?: boolean }[]
+  /** Achats ponctuels chez le même service (recharges, options…) sur 12 mois : pas comptés dans le coût de l'abonnement. */
+  extras: { count: number; total_cents: number }
+  /** Repéré par la régularité des paiements, parce que c'est un service connu (n8n, Netflix…), ou ajouté par Rem. */
+  source: 'detected' | 'known' | 'manual'
+  /** Montant qui change d'un mois à l'autre (facturation à l'usage) : monthly_cents est alors une moyenne. */
+  variable: boolean
+  /** Date à laquelle Rem a dit l'avoir arrêté (tant qu'aucun paiement n'est revenu depuis). */
+  ended_on: string | null
 }
 
 /** Une part d'une catégorie : un poste (ex. « Livraison ») ou un commerçant. */

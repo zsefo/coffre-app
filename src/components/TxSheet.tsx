@@ -1,4 +1,4 @@
-import { Check } from 'lucide-react'
+import { Check, Repeat } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Category, Transaction } from '../../shared/types'
 import { api } from '../lib/api'
@@ -22,12 +22,24 @@ export function TxSheet({
   const [remember, setRemember] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [subAdded, setSubAdded] = useState(false)
 
   useEffect(() => {
     setChoice(tx?.category_id ?? null)
     setRemember(true)
     setError(null)
+    setSubAdded(false)
   }, [tx])
+
+  async function markSubscription() {
+    if (!tx) return
+    try {
+      await api.addSubscription(tx.merchant, tx.label)
+      setSubAdded(true)
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
 
   const name = tx?.merchant ?? tx?.label ?? ''
   const changed = !!tx && choice !== null && choice !== tx.category_id
@@ -110,6 +122,17 @@ export function TxSheet({
           >
             {saving ? 'Enregistrement…' : 'Enregistrer'}
           </button>
+
+          {tx.amount_cents < 0 && (
+            <button
+              onClick={markSubscription}
+              disabled={subAdded}
+              className="mt-2 flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-line font-semibold text-muted hover:bg-surface-2 disabled:text-good"
+            >
+              {subAdded ? <Check size={17} strokeWidth={2.5} /> : <Repeat size={17} />}
+              {subAdded ? 'Ajouté à tes abonnements' : "C'est un abonnement"}
+            </button>
+          )}
         </div>
       )}
     </Sheet>

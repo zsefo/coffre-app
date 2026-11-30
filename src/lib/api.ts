@@ -103,6 +103,12 @@ export const api = {
   subscriptions: () => req<Subscription[]>('/subscriptions'),
   hideSubscription: (key: string) =>
     req<{ ok: true }>(`/subscriptions/${encodeURIComponent(key)}/hide`, { method: 'POST' }),
+  endSubscription: (key: string) =>
+    req<{ ok: true }>(`/subscriptions/${encodeURIComponent(key)}/end`, { method: 'POST' }),
+  resetSubscription: (key: string) =>
+    req<{ ok: true }>(`/subscriptions/${encodeURIComponent(key)}`, { method: 'DELETE' }),
+  addSubscription: (merchant: string | null, label: string) =>
+    req<{ ok: true; key: string }>('/subscriptions', { method: 'POST', body: JSON.stringify({ merchant, label }) }),
   authStatus: () => req<AuthStatus>('/auth/status'),
   login: (pin: string) => req<{ ok: true }>('/auth/login', { method: 'POST', body: JSON.stringify({ pin }) }),
   setup: (pin: string, token: string) =>

@@ -32,6 +32,10 @@ const sub = (over: Partial<Subscription>): Subscription => ({
   active: true,
   price_change_cents: null,
   history: [],
+  extras: { count: 0, total_cents: 0 },
+  source: 'detected',
+  variable: false,
+  ended_on: null,
   ...over,
 })
 
@@ -87,6 +91,7 @@ describe('abonnements, revenus, dépenses', () => {
       url: '/?tab=subs',
     })
     expect(titles(base({ subscriptions: [sub({ active: false })] }))).toEqual([])
+    expect(titles(base({ subscriptions: [sub({ variable: true })] }))).toEqual([])
     expect(titles(base({ subscriptions: [sub({ next_date: '2026-11-25' })] }))).toEqual([])
     expect(titles(base({ subscriptions: [sub({}), sub({ key: 'spotify', name: 'Spotify', amount_cents: 1199 })] }))).toEqual([
       '2 prélèvements demain',

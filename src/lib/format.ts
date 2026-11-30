@@ -56,6 +56,12 @@ export const shortDay = (iso: string) => {
   return l === "Aujourd'hui" || l === 'Hier' ? l : shortDayFmt.format(new Date(`${iso}T00:00:00Z`))
 }
 
+/** Pour une phrase : « aujourd'hui », « hier » ou « le 12 nov. ». */
+export const onDay = (iso: string) => {
+  const l = shortDay(iso)
+  return l === "Aujourd'hui" || l === 'Hier' ? l.toLowerCase() : `le ${l}`
+}
+
 /** Jours restants dans le mois, aujourd'hui compris (0 si mois passé). */
 export function daysLeft(month: string): number {
   const today = todayIso()

@@ -11,7 +11,7 @@ import { runNotifications } from './notify'
 import { buildPlan } from './plan'
 import { push } from './push'
 import { CsvFormatError, parseRevolutCsv } from './revolut-csv'
-import { detectSubscriptions } from './subscriptions'
+import { detectSubscriptions, loadOverrides, merchantKey } from './subscriptions'
 
 export interface Env {
   DB: D1Database
@@ -321,31 +321,54 @@ app.get('/settings', async (c) => {
 
 app.get('/subscriptions', async (c) => {
   const db = c.env.DB
-  const [tx, hidden] = await db.batch([
-    db.prepare(
-      `SELECT booked_at, amount_cents, merchant, label, category_id FROM transactions
-       WHERE amount_cents < 0 AND booked_at >= date('now', '-400 days')`,
-    ),
-    db.prepare(`SELECT merchant_key FROM subscription_overrides WHERE state = 'hidden'`),
+  const [{ results }, overrides] = await Promise.all([
+    db
+      .prepare(
+        `SELECT booked_at, amount_cents, merchant, label, category_id FROM transactions
+         WHERE amount_cents < 0 AND booked_at >= date('now', '-400 days')`,
+      )
+      .all(),
+    loadOverrides(db),
   ])
   const today = new Date().toISOString().slice(0, 10)
-  const subs = detectSubscriptions(
-    tx.results as never,
-    new Set((hidden.results as { merchant_key: string }[]).map((r) => r.merchant_key)),
-    today,
-  )
-  return c.json(subs)
+  return c.json(detectSubscriptions(results as never, overrides, today))
 })
+
+async function setOverride(db: D1Database, key: string, state: 'hidden' | 'ended' | 'forced', since: string | null = null) {
+  await db
+    .prepare(
+      `INSERT INTO subscription_overrides (merchant_key, state, since) VALUES (?, ?, ?)
+       ON CONFLICT(merchant_key) DO UPDATE SET state = excluded.state, since = excluded.since, updated_at = datetime('now')`,
+    )
+    .bind(key, state, since)
+    .run()
+}
 
 /** « Ce n'est pas un abonnement » : retire ce commerçant de la liste. */
 app.post('/subscriptions/:key/hide', async (c) => {
-  await c.env.DB.prepare(
-    `INSERT INTO subscription_overrides (merchant_key, state) VALUES (?, 'hidden')
-     ON CONFLICT(merchant_key) DO UPDATE SET state = 'hidden', updated_at = datetime('now')`,
-  )
-    .bind(c.req.param('key'))
-    .run()
+  await setOverride(c.env.DB, c.req.param('key'), 'hidden')
   return c.json({ ok: true })
+})
+
+/** « Je l'ai arrêté » : plus compté ni annoncé, jusqu'à ce qu'un nouveau paiement arrive. */
+app.post('/subscriptions/:key/end', async (c) => {
+  await setOverride(c.env.DB, c.req.param('key'), 'ended', new Date().toISOString().slice(0, 10))
+  return c.json({ ok: true })
+})
+
+/** Annule un choix (arrêté, masqué ou ajouté à la main). */
+app.delete('/subscriptions/:key', async (c) => {
+  await c.env.DB.prepare('DELETE FROM subscription_overrides WHERE merchant_key = ?').bind(c.req.param('key')).run()
+  return c.json({ ok: true })
+})
+
+/** « C'est un abonnement », depuis une opération que la détection n'a pas reconnue. */
+app.post('/subscriptions', async (c) => {
+  const body = await c.req.json<{ merchant?: string | null; label?: string }>().catch(() => ({}) as { merchant?: string; label?: string })
+  const key = merchantKey(body.merchant ?? null, body.label ?? '')
+  if (!key) return c.json({ error: 'Commerçant inconnu.' }, 400)
+  await setOverride(c.env.DB, key, 'forced')
+  return c.json({ ok: true, key })
 })
 
 /**
