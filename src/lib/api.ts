@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import type {
+  AssistantEvent,
+  AssistantModel,
+  AssistantStatus,
   BankStatus,
   BudgetPlan,
   Category,
@@ -116,6 +119,52 @@ export const api = {
   setup: (pin: string, token: string) =>
     req<{ ok: true }>('/auth/setup', { method: 'POST', body: JSON.stringify({ pin, token }) }),
   logout: () => req<{ ok: true }>('/auth/logout', { method: 'POST' }),
+  assistant: () => req<AssistantStatus>('/assistant'),
+  assistantConfig: (cfg: { api_key?: string; model?: AssistantModel; cap_usd?: number }) =>
+    req<AssistantStatus>('/assistant/config', { method: 'PUT', body: JSON.stringify(cfg) }),
+  assistantRemoveKey: () => req<AssistantStatus>('/assistant/key', { method: 'DELETE' }),
+  assistantNew: () => req<{ ok: true }>('/assistant/new', { method: 'POST' }),
+  assistantDecide: (id: string, accept: boolean) =>
+    req<{ ok: true; status: 'accepted' | 'declined' }>(`/assistant/actions/${encodeURIComponent(id)}`, {
+      method: 'POST',
+      body: JSON.stringify({ accept }),
+    }),
+  assistantForget: (id: number) => req<{ ok: true }>(`/assistant/notes/${id}`, { method: 'DELETE' }),
+  assistantToday: () => req<{ date: string; text: string | null; configured: boolean }>('/assistant/today'),
+  /** Envoie une question ; la réponse arrive morceau par morceau dans `onEvent`. */
+  assistantChat: async (text: string, onEvent: (e: AssistantEvent) => void, opts: { fresh?: boolean; signal?: AbortSignal } = {}) => {
+    const res = await fetch('/api/assistant/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text, new: opts.fresh === true }),
+      signal: opts.signal,
+    })
+    if (!res.ok || !res.body) {
+      const body = (await res.json().catch(() => ({}))) as { error?: string }
+      if (res.status === 401) window.dispatchEvent(new Event('coffre:locked'))
+      throw new ApiError(body.error ?? `Erreur ${res.status}`, res.status, body)
+    }
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+    let buf = ''
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buf += value
+      let i
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const chunk = buf.slice(0, i)
+        buf = buf.slice(i + 2)
+        for (const line of chunk.split('\n')) {
+          if (!line.startsWith('data: ')) continue
+          try {
+            onEvent(JSON.parse(line.slice(6)) as AssistantEvent)
+          } catch {
+            // morceau illisible : ignoré
+          }
+        }
+      }
+    }
+  },
 }
 
 /** Charge une donnée, la recharge quand `deps` change ou quand l'app revient au premier plan. */

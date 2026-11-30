@@ -275,7 +275,7 @@ describe('affichage de la conversation', () => {
     { role: 'user', content: [{ type: 'text', text: `${APP_NOTE}Rem a validé : Budget Restos : 80 € → 120 €` }] },
   ]
 
-  it('fusionne les étapes en une bulle, avec la proposition et la note', () => {
+  it("fusionne les étapes en une bulle, avec la proposition et la note (sans les messages de l'app)", () => {
     expect(buildItems(stored, new Map([['toolu_2', 'accepted']]))).toEqual([
       { role: 'user', text: 'Mon budget restos ?' },
       {
@@ -284,7 +284,6 @@ describe('affichage de la conversation', () => {
         actions: [{ id: 'toolu_2', kind: 'budget', title: 'Budget Restos : 80 € → 120 €', detail: 'x', status: 'accepted' }],
         notes: ['Aime les restos.'],
       },
-      { role: 'note', text: 'Rem a validé : Budget Restos : 80 € → 120 €' },
     ])
   })
 

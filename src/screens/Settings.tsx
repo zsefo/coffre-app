@@ -1,4 +1,5 @@
 import { Check, Clock, FileUp, LogOut, Palette, ShieldCheck, Smartphone } from 'lucide-react'
+import { AssistantCard } from '../components/AssistantCard'
 import { BankCard } from '../components/BankCard'
 import { NotificationsCard } from '../components/NotificationsCard'
 import { useRef, useState, type ReactNode } from 'react'
@@ -18,6 +19,7 @@ export function Settings({
 }) {
   return (
     <div className="space-y-3">
+      <AssistantCard />
       <BankCard onSynced={onImported} />
       <NotificationsCard />
       <ImportCard onImported={onImported} />

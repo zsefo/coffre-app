@@ -210,10 +210,11 @@ assistant.delete('/notes/:id', async (c) => {
 
 /** Mot du jour (écrit au premier passage après 7 h s'il ne l'a pas été par la synchro du matin). */
 assistant.get('/today', async (c) => {
+  const configured = !!(await loadConfig(c.env.DB)).apiKey
   try {
-    return c.json(await dailyNote(c.env.DB, new Date(), { baseURL: c.env.ANTHROPIC_BASE_URL, generate: true }))
+    return c.json({ ...(await dailyNote(c.env.DB, new Date(), { baseURL: c.env.ANTHROPIC_BASE_URL, generate: configured })), configured })
   } catch (e) {
     console.error('mot du jour', e)
-    return c.json({ date: parisTime(new Date()).date, text: null })
+    return c.json({ date: parisTime(new Date()).date, text: null, configured })
   }
 })

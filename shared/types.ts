@@ -248,7 +248,6 @@ export interface AssistantAction {
 export type AssistantItem =
   | { role: 'user'; text: string }
   | { role: 'assistant'; text: string; actions: AssistantAction[]; notes: string[] }
-  | { role: 'note'; text: string }
 
 export interface AssistantStatus {
   configured: boolean

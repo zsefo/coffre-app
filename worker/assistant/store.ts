@@ -151,7 +151,7 @@ const textOf = (blocks: BetaContentBlockParam[]) =>
 
 /**
  * Ce que l'écran montre d'une conversation : les messages de Rem, les réponses (les étapes d'outils
- * fusionnées en une seule bulle), les propositions avec leur état, et les notes de l'app.
+ * fusionnées en une seule bulle), les propositions avec leur état et les notes retenues.
  */
 export function buildItems(stored: StoredMessage[], decisions: Map<string, 'accepted' | 'declined'>): AssistantItem[] {
   const results = new Map<string, ToolResultInfo>()
@@ -176,7 +176,8 @@ export function buildItems(stored: StoredMessage[], decisions: Map<string, 'acce
       if (m.content.every((b) => b.type === 'tool_result')) continue
       const text = textOf(m.content).trim()
       if (!text) continue
-      items.push(text.startsWith(APP_NOTE) ? { role: 'note', text: text.slice(APP_NOTE.length) } : { role: 'user', text })
+      // Les messages de l'app (« Rem a validé… ») sont pour Claude : à l'écran, la carte affiche déjà « Fait »
+      if (!text.startsWith(APP_NOTE)) items.push({ role: 'user', text })
       continue
     }
     const last = items[items.length - 1]
