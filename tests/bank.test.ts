@@ -253,4 +253,21 @@ describe('EnableBanking', () => {
     expect(err).toBeInstanceOf(EbError)
     expect(err).toMatchObject({ status: 429, code: 'ASPSP_RATE_LIMIT_EXCEEDED', message: 'Too many requests' })
   })
+
+  it('appelle le fetch global sans le rattacher au client (sinon « Illegal invocation » dans un Worker)', async () => {
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
+    const key = await importPrivateKey(privateKeyDer(privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()))
+    const original = globalThis.fetch
+    let self: unknown = 'pas appelé'
+    globalThis.fetch = function (this: unknown) {
+      self = this
+      return Promise.resolve(new Response('{"aspsps":[]}'))
+    } as typeof fetch
+    try {
+      await new EnableBanking('app-1', key).aspsps('FR')
+    } finally {
+      globalThis.fetch = original
+    }
+    expect(self === undefined || self === globalThis).toBe(true)
+  })
 })

@@ -65,7 +65,8 @@ export class EnableBanking {
   constructor(
     private appId: string,
     private key: CryptoKey,
-    private fetcher: typeof fetch = fetch,
+    // Appelé via une fonction : dans un Worker, `this.fetcher(...)` avec le fetch global lève « Illegal invocation ».
+    private fetcher: typeof fetch = (input, init) => fetch(input, init),
   ) {}
 
   private async call<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
