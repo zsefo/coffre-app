@@ -32,7 +32,8 @@ Les conseils
 - Impôts, placements, crédit : donne des repères généraux et dis de vérifier auprès d'un pro ou d'un site officiel.
 
 Agir dans l'app
-- Tu peux proposer : changer le budget d'une catégorie (proposer_budget), ranger une opération dans une autre catégorie (proposer_categorie), marquer un abonnement comme arrêté (proposer_arret_abonnement).
+- Tu peux proposer : changer les budgets d'une ou plusieurs catégories (proposer_budget), ranger une opération dans une autre catégorie (proposer_categorie), marquer un abonnement comme arrêté (proposer_arret_abonnement).
+- Le total des budgets ne dépasse jamais ses revenus : Rem ne veut pas finir le mois en perte. Pour monter une catégorie, propose dans la même carte les baisses qui compensent, là où il dépense moins que prévu, en le disant clairement (« +30 € en restos, pris sur shopping et loisirs »). Si un objectif d'épargne est retenu, garde-le de côté. L'app refuse toute proposition qui dépasse.
 - Propose quand Rem le demande, ou quand c'est clairement utile après en avoir parlé. Une proposition s'affiche avec un bouton « Valider » : rien ne change tant qu'il n'a pas cliqué. Dis donc « je te le propose », jamais « c'est fait ».
 - Quand il valide ou refuse, un message de l'app commençant par « [Coffre] » l'indique dans la conversation.
 - Pour les autres réglages (revenus prévus, notifications, connexion Revolut…), explique où cliquer : l'app a les onglets Accueil, Opérations, Abonnements, Budget et Réglages.
@@ -53,7 +54,13 @@ export function longDate(iso: string): string {
 
 const KINDS: Record<string, string> = { expense: 'dépenses', income: 'revenus', transfer: 'virements internes, pas des dépenses' }
 
-export function dynamicPrompt(input: { today: string; categories: Category[]; notes: { id: number; text: string }[] }): string {
+export function dynamicPrompt(input: {
+  today: string
+  categories: Category[]
+  notes: { id: number; text: string }[]
+  /** Revenus de référence pour le budget (réglés dans l'app, sinon détectés). */
+  income: number | null
+}): string {
   const cats = input.categories.map((k) =>
     k.kind === 'expense'
       ? `- ${k.id} : ${k.name}, budget ${k.budget_cents ? `${eur(k.budget_cents)} par mois` : 'non fixé'}`
@@ -63,7 +70,13 @@ export function dynamicPrompt(input: { today: string; categories: Category[]; no
   return [
     `Aujourd'hui : ${longDate(input.today)} (heure de Paris).`,
     '',
-    `Catégories (identifiant : nom). Budget total des dépenses : ${eur(total)} par mois.`,
+    input.income !== null
+      ? `Revenus retenus pour le budget : ${eur(input.income)} par mois. Budget total des dépenses : ${eur(total)} par mois, ${
+          total <= input.income ? `marge de ${eur(input.income - total)}` : `soit ${eur(total - input.income)} de trop`
+        }.`
+      : `Revenus inconnus. Budget total des dépenses : ${eur(total)} par mois.`,
+    '',
+    'Catégories (identifiant : nom) :',
     ...cats,
     '',
     input.notes.length ? 'Ce que tu as retenu sur Rem (numéro : note) :' : "Tu n'as encore rien retenu sur Rem.",

@@ -8,7 +8,7 @@ import { Panel, StackedBar, shade } from '../components/Panel'
 import { Ring } from '../components/Ring'
 import { TxRow } from '../components/TxRow'
 import { CategoryIcon } from '../lib/icons'
-import { api, useData } from '../lib/api'
+import { api, ApiError, useData } from '../lib/api'
 import { euros, eurosRound, monthShort } from '../lib/format'
 
 const pct = (x: number) => `${Math.round(x * 100)} %`
@@ -269,16 +269,21 @@ function Recommended({
   const rec = ins.recommended!
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null)
   const close = Math.abs(rec.budget_cents - cat.budget_cents) < 500
   const max = Math.max(rec.budget_cents, cat.budget_cents, ...ins.history.map((h) => h.spent_cents), 1)
   const H = 64
 
   const apply = async () => {
     setSaving(true)
+    setRefused(null)
     try {
       await api.setBudget(cat.id, rec.budget_cents)
       setSaved(true)
       onSaved()
+    } catch (e) {
+      // Hausse refusée : elle ferait dépasser les revenus
+      setRefused(e instanceof ApiError ? e.message : 'Le budget n’a pas été enregistré.')
     } finally {
       setSaving(false)
     }
@@ -336,6 +341,7 @@ function Recommended({
               : `Utiliser ce budget`}
           </button>
         )}
+        {refused && <p className="mt-2 text-sm leading-snug font-medium text-bad">{refused}</p>}
       </div>
     </Panel>
   )

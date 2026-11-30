@@ -6,7 +6,7 @@ import { dynamicPrompt, longDate, systemBlocks } from '../worker/assistant/promp
 import { MAX_STEPS, responseCost, runTurn, type StreamFn } from '../worker/assistant/run'
 import { APP_NOTE, buildItems, loadMessages, monthCostMicro, newConversation, toApiMessages, type StoredMessage } from '../worker/assistant/store'
 import { applyAction, inEuros, InputError, validateInput } from '../worker/assistant/tools'
-import { currentMonth } from '../worker/data'
+import { currentMonth, setBudgets } from '../worker/data'
 import { memoryD1 } from './helpers/d1'
 
 const usage = { input_tokens: 1000, output_tokens: 200, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
@@ -40,6 +40,8 @@ const month = currentMonth()
 
 async function seed(db: D1Database) {
   await db.batch([
+    // Seulement deux budgets (la migration 0006 en met partout) : 280 € au total
+    db.prepare(`UPDATE categories SET budget_cents = 0`),
     db.prepare(`UPDATE categories SET budget_cents = 20000 WHERE id = 'courses'`),
     db.prepare(`UPDATE categories SET budget_cents = 8000 WHERE id = 'restos'`),
     ...[
@@ -57,6 +59,52 @@ async function seed(db: D1Database) {
     ),
   ])
 }
+
+const budget = async (db: D1Database, id: string) =>
+  (await db.prepare('SELECT budget_cents AS b FROM categories WHERE id = ?').bind(id).first<{ b: number }>())!.b
+
+const setIncome = (db: D1Database, cents: number) =>
+  db
+    .prepare(`INSERT INTO settings (key, value) VALUES ('income_cents', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
+    .bind(String(cents))
+    .run()
+
+describe('budgets et revenus', () => {
+  let db: D1Database
+  beforeEach(async () => {
+    db = memoryD1()
+    await seed(db)
+    await setIncome(db, 30000) // budgets : 200 + 80 = 280 €
+  })
+
+  it('accepte une hausse qui reste sous les revenus', async () => {
+    expect((await setBudgets(db, { restos: 10000 })).ok).toBe(true)
+    expect(await budget(db, 'restos')).toBe(10000)
+  })
+
+  it("refuse une hausse qui dépasse les revenus, avec ce qu'il faut baisser", async () => {
+    const r = await setBudgets(db, { restos: 12000 })
+    expect(r).toMatchObject({ ok: false, reason: 'over_income', total: 32000, income: 30000 })
+    expect((r as { message: string }).message.replace(/\u00a0/g, ' ')).toBe(
+      "Ça ferait 320 € de budget pour 300 € de revenus. Baisse d'abord une autre catégorie d'au moins 20 €.",
+    )
+    expect(await budget(db, 'restos')).toBe(8000)
+  })
+
+  it('accepte la même hausse si une baisse la compense', async () => {
+    expect((await setBudgets(db, { restos: 12000, courses: 18000 })).ok).toBe(true)
+  })
+
+  it('laisse toujours baisser, même quand le total dépasse déjà les revenus', async () => {
+    await setIncome(db, 20000)
+    expect((await setBudgets(db, { courses: 15000 })).ok).toBe(true)
+    expect((await setBudgets(db, { restos: 9000 })).ok).toBe(false)
+  })
+
+  it('refuse une catégorie inconnue ou de revenus', async () => {
+    expect(await setBudgets(db, { revenus: 100 })).toMatchObject({ ok: false, reason: 'unknown_category' })
+  })
+})
 
 describe('prix', () => {
   it('compte les jetons au prix du modèle, cache compris', () => {
@@ -81,7 +129,11 @@ describe('entrées des outils', () => {
   it('refuse une entrée incomplète ou mal formée', () => {
     expect(() => validateInput('detail_categorie', {})).toThrow(InputError)
     expect(() => validateInput('resume_mois', { mois: '2026-13' })).toThrow(InputError)
-    expect(() => validateInput('proposer_budget', { categorie: 'courses', montant: -5, raison: 'x' })).toThrow(InputError)
+    expect(() => validateInput('proposer_budget', { changements: [{ categorie: 'courses', montant: -5 }], raison: 'x' })).toThrow(InputError)
+    expect(() => validateInput('proposer_budget', { changements: [], raison: 'x' })).toThrow(InputError)
+    expect(() =>
+      validateInput('proposer_budget', { changements: [{ categorie: 'courses', montant: 5 }, { categorie: 'courses', montant: 6 }], raison: 'x' }),
+    ).toThrow(InputError)
     expect(() => validateInput('proposer_categorie', { operation_id: 't1', categorie: 'restos' })).toThrow(InputError)
     expect(() => validateInput('inconnu', {})).toThrow(InputError)
     expect(() => validateInput('operations', null)).toThrow(InputError)
@@ -89,7 +141,13 @@ describe('entrées des outils', () => {
 
   it('borne la liste et accepte un montant écrit à la française', () => {
     expect(validateInput('operations', { limite: 5000, montant_min: -20 })).toMatchObject({ limite: 100, montant_min: 20, sens: 'tout' })
-    expect(validateInput('proposer_budget', { categorie: 'courses', montant: '250,5', raison: 'ok' })).toMatchObject({ montant: 250.5 })
+    expect(validateInput('proposer_budget', { changements: [{ categorie: 'courses', montant: '250,5' }], raison: 'ok' })).toMatchObject({
+      changements: [{ categorie: 'courses', montant: 250.5 }],
+    })
+    // Ancienne forme, pour une proposition affichée avant le changement
+    expect(validateInput('proposer_budget', { categorie: 'courses', montant: 250, raison: 'ok' })).toMatchObject({
+      changements: [{ categorie: 'courses', montant: 250 }],
+    })
   })
 
   it('donne les montants en euros', () => {
@@ -164,7 +222,7 @@ describe('un tour de conversation', () => {
   })
 
   it("propose un budget sans rien changer tant que Rem n'a pas validé", async () => {
-    const input = { categorie: 'restos', montant: 120, raison: 'Tu dépasses chaque mois.' }
+    const input = { changements: [{ categorie: 'restos', montant: 120 }], raison: 'Tu dépasses chaque mois.' }
     const { fn } = fakeStream([
       message([{ type: 'tool_use', id: 'toolu_b', name: 'proposer_budget', input }], 'tool_use'),
       message([{ type: 'text', text: 'Je te propose 120 €.' }], 'end_turn'),
@@ -174,11 +232,49 @@ describe('un tour de conversation', () => {
     const action = events.find((e) => e.t === 'action')
     expect(action).toMatchObject({ action: { id: 'toolu_b', kind: 'budget', status: 'pending' } })
     expect((action as { action: { title: string } }).action.title.replace(/\u00a0/g, ' ')).toBe('Budget Restos : 80 € → 120 € par mois')
-    const budget = async () => (await db.prepare(`SELECT budget_cents AS b FROM categories WHERE id = 'restos'`).first<{ b: number }>())!.b
-    expect(await budget()).toBe(8000)
+    expect(await budget(db, 'restos')).toBe(8000)
 
     expect(await applyAction({ db, today: '2026-11-30' }, 'proposer_budget', input)).toEqual({ ok: true })
-    expect(await budget()).toBe(12000)
+    expect(await budget(db, 'restos')).toBe(12000)
+  })
+
+  it('refuse une hausse qui ferait dépasser les revenus, et accepte la même hausse compensée', async () => {
+    // Revenus 300 €, budgets 280 € : 20 € de marge
+    await setIncome(db, 30000)
+    const raise = { changements: [{ categorie: 'restos', montant: 130 }], raison: 'Plus réaliste.' }
+    const balanced = { changements: [{ categorie: 'restos', montant: 130 }, { categorie: 'courses', montant: 170 }], raison: 'Plus réaliste.' }
+    const { fn, calls } = fakeStream([
+      message([{ type: 'tool_use', id: 'toolu_r', name: 'proposer_budget', input: raise }], 'tool_use'),
+      message([{ type: 'tool_use', id: 'toolu_ok', name: 'proposer_budget', input: balanced }], 'tool_use'),
+      message([{ type: 'text', text: 'Voilà.' }], 'end_turn'),
+    ])
+    const events: AssistantEvent[] = []
+    await runTurn({ ...base(), userText: 'Monte mes restos à 130 €', stream: fn, emit: (e) => events.push(e) })
+    const refused = (calls[1].messages.at(-1)!.content as { is_error?: boolean; content: string }[])[0]
+    expect(refused.is_error).toBe(true)
+    const data = JSON.parse(refused.content)
+    expect(data.erreur).toContain('Refusé')
+    expect(data.revenus_eur).toBe(300)
+    expect(data.budgets_actuels.find((k: { id: string }) => k.id === 'courses')).toMatchObject({ budget_eur: 200, depense_ce_mois_eur: 73.7 })
+
+    const actions = events.filter((e) => e.t === 'action')
+    expect(actions).toHaveLength(1)
+    const a = (actions[0] as { action: { id: string; title: string; detail: string } }).action
+    expect(a.id).toBe('toolu_ok')
+    expect(a.title.replace(/\u00a0/g, ' ')).toBe('Restos 80 € → 130 € · Courses 200 € → 170 €')
+    expect(a.detail.replace(/\u00a0/g, ' ')).toBe('Plus réaliste. Total : 300 € par mois pour 300 € de revenus.')
+
+    expect(await applyAction({ db, today: '2026-11-30' }, 'proposer_budget', balanced)).toEqual({ ok: true })
+    expect([await budget(db, 'restos'), await budget(db, 'courses')]).toEqual([13000, 17000])
+  })
+
+  it('revérifie au moment du clic : refuse si les revenus ont baissé entre-temps', async () => {
+    await setIncome(db, 30000)
+    const input = { changements: [{ categorie: 'restos', montant: 100 }], raison: 'ok' }
+    await setIncome(db, 25000)
+    const r = await applyAction({ db, today: '2026-11-30' }, 'proposer_budget', input)
+    expect(r.ok).toBe(false)
+    expect(await budget(db, 'restos')).toBe(8000)
   })
 
   it("renvoie une erreur à Claude quand l'entrée d'un outil est invalide", async () => {
@@ -260,7 +356,7 @@ describe('affichage de la conversation', () => {
       role: 'assistant',
       content: [
         { type: 'text', text: 'Tu es à 95 €.' },
-        { type: 'tool_use', id: 'toolu_2', name: 'proposer_budget', input: { categorie: 'restos', montant: 120, raison: 'x' } },
+        { type: 'tool_use', id: 'toolu_2', name: 'proposer_budget', input: { changements: [{ categorie: 'restos', montant: 120 }], raison: 'x' } },
         { type: 'tool_use', id: 'toolu_3', name: 'noter', input: { texte: 'Aime les restos.' } },
       ],
     },
@@ -314,10 +410,11 @@ describe('consignes', () => {
         { id: 'revenus', name: 'Revenus', icon: '', color: '', kind: 'income', sort: 2, budget_cents: 0 },
       ],
       notes: [{ id: 4, text: 'Épargne pour un voyage.' }],
+      income: 51600,
     }).replace(/[\u00a0\u202f]/g, ' ')
     expect(text).toContain('- courses : Courses, budget 200 € par mois')
     expect(text).toContain('- revenus : Revenus (revenus)')
     expect(text).toContain('- 4 : Épargne pour un voyage.')
-    expect(text).toContain('Budget total des dépenses : 200 € par mois')
+    expect(text).toContain('Revenus retenus pour le budget : 516 € par mois. Budget total des dépenses : 200 € par mois, marge de 316 €.')
   })
 })

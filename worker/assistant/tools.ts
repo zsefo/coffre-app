@@ -10,6 +10,8 @@ import {
   loadSubscriptions,
   loadSummary,
   monthRange,
+  checkBudgets,
+  setBudgets,
   setOverride,
   setTransactionCategory,
   shiftMonth,
@@ -89,15 +91,25 @@ export const TOOLS: BetaTool[] = [
   {
     name: 'proposer_budget',
     description:
-      "Propose à Rem de changer le budget mensuel d'une catégorie. Rien ne change tant qu'il n'a pas validé : il voit un bouton « Valider ». Dis-lui que c'est proposé, jamais que c'est fait.",
+      "Propose à Rem de changer le budget mensuel d'une ou plusieurs catégories, appliqués ensemble. Le total des budgets ne doit jamais dépasser ses revenus : pour monter une catégorie, mets dans la même proposition les baisses qui compensent (sinon l'outil refuse et indique la marge de chaque catégorie). Rien ne change tant qu'il n'a pas validé : il voit un bouton « Valider ». Dis-lui que c'est proposé, jamais que c'est fait.",
     input_schema: {
       type: 'object',
       properties: {
-        categorie: { type: 'string', description: 'Identifiant de catégorie de dépenses.' },
-        montant: { type: 'number', description: 'Nouveau budget mensuel, en euros.' },
+        changements: {
+          type: 'array',
+          description: 'Les nouveaux budgets (1 à 6 catégories).',
+          items: {
+            type: 'object',
+            properties: {
+              categorie: { type: 'string', description: 'Identifiant de catégorie de dépenses.' },
+              montant: { type: 'number', description: 'Nouveau budget mensuel, en euros.' },
+            },
+            required: ['categorie', 'montant'],
+          },
+        },
         raison: { type: 'string', description: 'Pourquoi, en une phrase courte.' },
       },
-      required: ['categorie', 'montant', 'raison'],
+      required: ['changements', 'raison'],
     },
   },
   {
@@ -214,9 +226,18 @@ export function validateInput(name: string, raw: unknown): Input {
     case 'detail_categorie':
       return { categorie: str(i.categorie, 'categorie', true, 40), mois: mon(i.mois) }
     case 'proposer_budget': {
-      const montant = num(i.montant, 'montant', true)!
-      if (montant < 0 || montant > 100_000) throw new InputError('« montant » doit être entre 0 et 100 000 €')
-      return { categorie: str(i.categorie, 'categorie', true, 40), montant, raison: str(i.raison, 'raison', true, 300) }
+      // Ancienne forme (une seule catégorie) acceptée pour les propositions déjà affichées
+      const raw = Array.isArray(i.changements) ? i.changements : i.categorie !== undefined ? [{ categorie: i.categorie, montant: i.montant }] : null
+      if (!raw?.length) throw new InputError('« changements » manquant')
+      if (raw.length > 6) throw new InputError('6 catégories au plus par proposition')
+      const changements = raw.map((c) => {
+        const o = (c ?? {}) as Input
+        const montant = num(o.montant, 'montant', true)!
+        if (montant < 0 || montant > 100_000) throw new InputError('« montant » doit être entre 0 et 100 000 €')
+        return { categorie: str(o.categorie, 'categorie', true, 40)!, montant }
+      })
+      if (new Set(changements.map((c) => c.categorie)).size !== changements.length) throw new InputError('une catégorie apparaît deux fois')
+      return { changements, raison: str(i.raison, 'raison', true, 300) }
     }
     case 'proposer_categorie':
       return {
@@ -451,15 +472,34 @@ export async function runTool(ctx: ToolContext, name: string, input: Input, tool
     // ---- Propositions : rien n'est appliqué ici ----
 
     case 'proposer_budget': {
-      const { categorie, montant, raison } = input as { categorie: string; montant: number; raison: string }
-      const cat = await db
-        .prepare(`SELECT name, budget_cents FROM categories WHERE id = ? AND kind = 'expense'`)
-        .bind(categorie)
-        .first<{ name: string; budget_cents: number }>()
-      if (!cat) return fail(`catégorie de dépenses inconnue : ${categorie}`)
-      const cents = Math.round(montant * 100)
-      if (cents === cat.budget_cents) return fail(`le budget ${cat.name} est déjà de ${eur(cents)}`)
-      return proposal(toolUseId, 'budget', `Budget ${cat.name} : ${eur(cat.budget_cents)} → ${eur(cents)} par mois`, raison)
+      const { changements, raison } = input as { changements: { categorie: string; montant: number }[]; raison: string }
+      const changes = budgetChanges(changements)
+      const check = await checkBudgets(db, changes)
+      if (!check.ok && check.reason === 'unknown_category') return fail(`catégorie de dépenses inconnue : ${check.id}`)
+      if (!check.ok) {
+        // Refusé : on donne à Claude de quoi trouver la compensation
+        const s = await loadSummary(db, current)
+        return {
+          content: JSON.stringify({
+            erreur: `Refusé : le total des budgets passerait à ${eur(check.total)} pour ${eur(check.income)} de revenus. Ajoute dans la même proposition des baisses qui compensent au moins ${eur(check.total - Math.max(check.income, check.current))}, là où Rem dépense moins que prévu, ou propose une hausse plus petite.`,
+            revenus_eur: toEuros(check.income),
+            budgets_actuels: s.categories
+              .filter((k) => k.kind === 'expense')
+              .map((k) => ({ id: k.id, nom: k.name, budget_eur: toEuros(k.budget_cents), depense_ce_mois_eur: toEuros(k.spent_cents) })),
+          }),
+          is_error: true,
+        }
+      }
+      const moves = changements
+        .map((c) => ({ ...c, cents: changes[c.categorie], ...check.before.get(c.categorie)! }))
+        .filter((c) => c.cents !== c.budget)
+      if (!moves.length) return fail('ces budgets sont déjà à ces montants')
+      const title =
+        moves.length === 1
+          ? `Budget ${moves[0].name} : ${eur(moves[0].budget)} → ${eur(moves[0].cents)} par mois`
+          : moves.map((m) => `${m.name} ${eur(m.budget)} → ${eur(m.cents)}`).join(' · ')
+      const total = `Total : ${eur(check.total)} par mois${check.income !== null ? ` pour ${eur(check.income)} de revenus` : ''}.`
+      return proposal(toolUseId, 'budget', title, `${raison.replace(/\.?$/, '.')} ${total}`)
     }
 
     case 'proposer_categorie': {
@@ -518,6 +558,9 @@ export async function runTool(ctx: ToolContext, name: string, input: Input, tool
   return fail(`outil inconnu : ${name}`)
 }
 
+const budgetChanges = (list: { categorie: string; montant: number }[]) =>
+  Object.fromEntries(list.map((c) => [c.categorie, Math.round(c.montant * 100)]))
+
 function proposal(id: string, kind: AssistantAction['kind'], title: string, detail: string | null): ToolOutcome {
   return {
     content: JSON.stringify({
@@ -548,11 +591,10 @@ export async function applyAction(
   const { db } = ctx
   switch (name) {
     case 'proposer_budget': {
-      const r = await db
-        .prepare(`UPDATE categories SET budget_cents = ? WHERE id = ? AND kind = 'expense'`)
-        .bind(Math.round((input.montant as number) * 100), input.categorie as string)
-        .run()
-      return r.meta.changes ? { ok: true } : { ok: false, error: 'Cette catégorie n’existe plus.' }
+      // Revérifié au moment du clic : les budgets ou les revenus ont pu changer depuis la proposition
+      const r = await setBudgets(db, budgetChanges(input.changements as { categorie: string; montant: number }[]))
+      if (r.ok) return { ok: true }
+      return { ok: false, error: r.reason === 'unknown_category' ? 'Cette catégorie n’existe plus.' : r.message }
     }
     case 'proposer_categorie': {
       const r = await setTransactionCategory(db, input.operation_id as string, input.categorie as string, input.pour_tout_le_commercant as boolean)

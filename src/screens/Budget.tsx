@@ -2,7 +2,7 @@ import { motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { ArrowRight, ChevronDown, CircleCheck, Sparkles } from 'lucide-react'
 import type { BudgetPlan, CategorySummary, MonthSummary, PlanKind } from '../../shared/types'
-import { api, useData } from '../lib/api'
+import { api, ApiError, useData } from '../lib/api'
 import { eurosRound, monthShort } from '../lib/format'
 import { IconBubble } from '../lib/icons'
 
@@ -80,6 +80,7 @@ function PlanCard({ summary, onSaved }: { summary: MonthSummary; onSaved: () => 
   const budgetsKey = summary.categories.map((k) => k.budget_cents).join(',')
   const { data: plan } = useData(() => api.plan(), [budgetsKey, summary.planned_income_cents])
   const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [error, setError] = useState<string | null>(null)
   const [showOneOffs, setShowOneOffs] = useState(false)
   if (!plan || plan.months.length === 0) return null
 
@@ -94,13 +95,15 @@ function PlanCard({ summary, onSaved }: { summary: MonthSummary; onSaved: () => 
 
   async function apply(p: BudgetPlan) {
     setState('saving')
+    setError(null)
     try {
       await api.setBudgets(Object.fromEntries(p.categories.map((k) => [k.id, k.budget_cents])))
       setState('saved')
       onSaved()
       setTimeout(() => setState('idle'), 2500)
-    } catch {
+    } catch (e) {
       setState('error')
+      setError(e instanceof ApiError && e.status === 409 ? e.message : null)
     }
   }
 
@@ -214,6 +217,7 @@ function PlanCard({ summary, onSaved }: { summary: MonthSummary; onSaved: () => 
               : `Appliquer ce plan (${changes.length} budget${changes.length > 1 ? 's' : ''} changé${changes.length > 1 ? 's' : ''})`}
           </button>
         )}
+        {error && <p className="mt-2 text-center text-sm font-medium text-bad">{error}</p>}
       </div>
     </section>
   )
@@ -268,6 +272,8 @@ function IncomeInput({ value, onSaved }: { value: number | null; onSaved: () => 
 function BudgetRow({ cat, onSaved }: { cat: CategorySummary; onSaved: () => void }) {
   const [value, setValue] = useState(cat.budget_cents ? String(cat.budget_cents / 100) : '')
   const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  /** Hausse refusée parce qu'elle ferait dépasser les revenus. */
+  const [refused, setRefused] = useState<string | null>(null)
 
   useEffect(() => {
     setValue(cat.budget_cents ? String(cat.budget_cents / 100) : '')
@@ -278,13 +284,18 @@ function BudgetRow({ cat, onSaved }: { cat: CategorySummary; onSaved: () => void
     if (!Number.isFinite(cents) || cents < 0) return setState('error')
     if (cents === cat.budget_cents) return
     setState('saving')
+    setRefused(null)
     try {
       await api.setBudget(cat.id, cents)
       setState('saved')
       onSaved()
       setTimeout(() => setState('idle'), 1500)
-    } catch {
-      setState('error')
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        setRefused(e.message)
+        setValue(cat.budget_cents ? String(cat.budget_cents / 100) : '')
+        setState('idle')
+      } else setState('error')
     }
   }
 
@@ -298,6 +309,7 @@ function BudgetRow({ cat, onSaved }: { cat: CategorySummary; onSaved: () => void
           {state === 'saved' && <span className="text-good"> · enregistré</span>}
           {state === 'error' && <span className="text-bad"> · montant invalide</span>}
         </div>
+        {refused && <p className="mt-0.5 text-[13px] leading-snug font-medium text-bad">{refused}</p>}
       </div>
       <div className="relative">
         <input

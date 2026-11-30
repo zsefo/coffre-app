@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { Hono } from 'hono'
 import type { AssistantEvent, AssistantStatus, Category } from '../../shared/types'
 import type { Env } from '../index'
+import { budgetIncome } from '../data'
 import { parisTime } from '../notify'
 import { dailyNote } from './daily'
 import { isModel } from './pricing'
@@ -65,10 +66,11 @@ assistant.post('/chat', async (c) => {
   const existing = body.new === true ? null : await currentConversation(db, cfg, now)
   const conversationId = existing ?? (await newConversation(db))
   const today = parisTime(now).date
-  const [history, cats, notes] = await Promise.all([
+  const [history, cats, notes, income] = await Promise.all([
     existing ? loadMessages(db, conversationId) : Promise.resolve([] as StoredMessage[]),
     db.prepare('SELECT * FROM categories ORDER BY sort').all<Category>(),
     loadNotes(db),
+    budgetIncome(db),
   ])
 
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
@@ -89,7 +91,7 @@ assistant.post('/chat', async (c) => {
     history,
     userText: text,
     model: cfg.model,
-    system: systemBlocks(dynamicPrompt({ today, categories: cats.results, notes })),
+    system: systemBlocks(dynamicPrompt({ today, categories: cats.results, notes, income })),
     capMicro: Math.round(cfg.capUsd * 1_000_000),
     now,
     stream: anthropicStream(cfg.apiKey, c.env.ANTHROPIC_BASE_URL),

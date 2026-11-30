@@ -1,7 +1,7 @@
 import type { Category, CategorySummary, MonthSummary, Subscription, Transaction } from '../shared/types'
 import { buildEvolution } from './evolution'
 import { buildIncome, type MoneyRow } from './income'
-import { buildInsights } from './insights'
+import { buildInsights, eur } from './insights'
 import { parisTime } from './notify'
 import { buildPlan } from './plan'
 import { detectSubscriptions, loadOverrides } from './subscriptions'
@@ -51,6 +51,58 @@ export async function plannedIncome(db: D1Database): Promise<number | null> {
   const row = await db.prepare(`SELECT value FROM settings WHERE key = 'income_cents'`).first<{ value: string }>()
   const n = row ? Number(row.value) : NaN
   return Number.isFinite(n) && n > 0 ? n : null
+}
+
+/** Revenus de référence pour le budget : ceux réglés dans l'app, sinon ceux détectés (null si inconnus). */
+export async function budgetIncome(db: D1Database): Promise<number | null> {
+  const planned = await plannedIncome(db)
+  if (planned) return planned
+  const plan = await loadPlan(db, currentMonth())
+  return plan.detected_income_cents > 0 ? plan.detected_income_cents : null
+}
+
+export type BudgetCheck =
+  | { ok: true; total: number; current: number; income: number | null; before: Map<string, { name: string; budget: number }> }
+  | { ok: false; reason: 'unknown_category'; id: string }
+  | { ok: false; reason: 'over_income'; total: number; current: number; income: number; message: string }
+
+/**
+ * Vérifie de nouveaux budgets (catégorie → centimes) : le total des budgets ne doit jamais dépasser les
+ * revenus. Une hausse doit donc être compensée par une baisse ailleurs ; baisser reste toujours possible,
+ * même quand le total est déjà trop haut.
+ */
+export async function checkBudgets(db: D1Database, changes: Record<string, number>): Promise<BudgetCheck> {
+  const [{ results }, income] = await Promise.all([
+    db.prepare(`SELECT id, name, budget_cents FROM categories WHERE kind = 'expense'`).all<{ id: string; name: string; budget_cents: number }>(),
+    budgetIncome(db),
+  ])
+  const before = new Map(results.map((k) => [k.id, { name: k.name, budget: k.budget_cents }]))
+  for (const id of Object.keys(changes)) if (!before.has(id)) return { ok: false, reason: 'unknown_category', id }
+  const current = results.reduce((s, k) => s + k.budget_cents, 0)
+  const total = results.reduce((s, k) => s + (changes[k.id] ?? k.budget_cents), 0)
+  if (income !== null && total > income && total > current) {
+    return {
+      ok: false,
+      reason: 'over_income',
+      total,
+      current,
+      income,
+      message: `Ça ferait ${eur(total)} de budget pour ${eur(income)} de revenus. Baisse d'abord une autre catégorie d'au moins ${eur(total - Math.max(income, current))}.`,
+    }
+  }
+  return { ok: true, total, current, income, before }
+}
+
+/** Applique de nouveaux budgets s'ils passent la vérification. */
+export async function setBudgets(db: D1Database, changes: Record<string, number>): Promise<BudgetCheck> {
+  const check = await checkBudgets(db, changes)
+  if (!check.ok) return check
+  await db.batch(
+    Object.entries(changes).map(([id, cents]) =>
+      db.prepare(`UPDATE categories SET budget_cents = ? WHERE id = ? AND kind = 'expense'`).bind(cents, id),
+    ),
+  )
+  return check
 }
 
 /** Plan de budget réaliste pour `month`, à partir de l'année écoulée. */

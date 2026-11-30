@@ -1,4 +1,4 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { secureHeaders } from 'hono/secure-headers'
 import { LOGO_DOMAINS } from '../shared/brands'
 import type { Category } from '../shared/types'
@@ -8,6 +8,7 @@ import { auth, requireSession } from './auth'
 import { bank, syncBank } from './bank'
 import { autoCategory } from './categorize'
 import {
+  type BudgetCheck,
   currentMonth,
   listTransactions,
   loadEvolution,
@@ -17,6 +18,7 @@ import {
   loadSubscriptions,
   loadSummary,
   readMonth,
+  setBudgets,
   setOverride,
   setTransactionCategory,
 } from './data'
@@ -88,34 +90,35 @@ app.get('/evolution', async (c) => c.json(await loadEvolution(c.env.DB, readMont
 /** Plan de budget conseillé, à partir des revenus, des dépenses et de l'historique. */
 app.get('/plan', async (c) => c.json(await loadPlan(c.env.DB, currentMonth())))
 
-/** Applique plusieurs budgets d'un coup (le plan conseillé). */
+/** Applique plusieurs budgets d'un coup (le plan conseillé). Jamais au-dessus des revenus. */
 app.put('/budgets', async (c) => {
   const body = await c.req.json<{ budgets?: Record<string, number> }>().catch(() => ({}) as { budgets?: undefined })
   const entries = Object.entries(body.budgets ?? {})
   if (!entries.length || entries.length > 50) return c.json({ error: 'aucun budget' }, 400)
-  const db = c.env.DB
-  const stmts = []
+  const changes: Record<string, number> = {}
   for (const [id, raw] of entries) {
     const cents = Math.round(Number(raw))
     if (!Number.isFinite(cents) || cents < 0 || cents > 100_000_00) return c.json({ error: 'montant invalide' }, 400)
-    stmts.push(db.prepare(`UPDATE categories SET budget_cents = ? WHERE id = ? AND kind = 'expense'`).bind(cents, id))
+    changes[id] = cents
   }
-  await db.batch(stmts)
-  return c.json({ ok: true })
+  return budgetResponse(c, await setBudgets(c.env.DB, changes))
 })
 
+/** Budget d'une catégorie. Une hausse qui ferait dépasser les revenus est refusée. */
 app.put('/categories/:id/budget', async (c) => {
   const body = await c.req.json<{ budget_cents?: number }>()
   const cents = Math.round(Number(body.budget_cents))
   if (!Number.isFinite(cents) || cents < 0 || cents > 100_000_00) {
     return c.json({ error: 'montant invalide' }, 400)
   }
-  const res = await c.env.DB.prepare('UPDATE categories SET budget_cents = ? WHERE id = ?')
-    .bind(cents, c.req.param('id'))
-    .run()
-  if (!res.meta.changes) return c.json({ error: 'catégorie inconnue' }, 404)
-  return c.json({ ok: true })
+  return budgetResponse(c, await setBudgets(c.env.DB, { [c.req.param('id')]: cents }))
 })
+
+function budgetResponse(c: Context<{ Bindings: Env }>, r: BudgetCheck) {
+  if (r.ok) return c.json({ ok: true })
+  if (r.reason === 'unknown_category') return c.json({ error: 'catégorie inconnue' }, 404)
+  return c.json({ error: r.message, total_cents: r.total, income_cents: r.income }, 409)
+}
 
 /** Revenus prévus chaque mois. */
 app.put('/settings/income', async (c) => {
