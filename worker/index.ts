@@ -7,7 +7,9 @@ import { bank, syncBank } from './bank'
 import { autoCategory } from './categorize'
 import { buildIncome, type MoneyRow } from './income'
 import { buildInsights } from './insights'
+import { runNotifications } from './notify'
 import { buildPlan } from './plan'
+import { push } from './push'
 import { CsvFormatError, parseRevolutCsv } from './revolut-csv'
 import { detectSubscriptions } from './subscriptions'
 
@@ -28,6 +30,7 @@ app.use('*', async (c, next) => {
 app.use('*', requireSession)
 app.route('/auth', auth)
 app.route('/bank', bank)
+app.route('/push', push)
 
 /** Bornes [début, fin) d'un mois AAAA-MM. */
 function monthRange(month: string): [string, string] {
@@ -464,8 +467,15 @@ app.notFound((c) => c.json({ error: 'introuvable' }, 404))
 
 export default {
   fetch: app.fetch,
-  // Synchro planifiée avec Revolut (4 fois par jour, voir wrangler.jsonc) : en arrière-plan, sans Rem
+  // Synchro planifiée avec Revolut (4 fois par jour, voir wrangler.jsonc), puis les notifications : en arrière-plan, sans Rem
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(syncBank(env.DB).then((r) => console.log('synchro Revolut', JSON.stringify(r))))
+    ctx.waitUntil(
+      syncBank(env.DB)
+        .then((r) => console.log('synchro Revolut', JSON.stringify(r)))
+        .catch((e) => console.error('synchro Revolut', e))
+        .then(() => runNotifications(env.DB, { background: true }))
+        .then((r) => console.log('notifications', JSON.stringify(r)))
+        .catch((e) => console.error('notifications', e)),
+    )
   },
 } satisfies ExportedHandler<Env>

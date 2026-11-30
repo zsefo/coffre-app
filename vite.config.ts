@@ -28,6 +28,8 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // Affichage des notifications push et ouverture de l'app quand on les touche
+        importScripts: ['push-sw.js'],
         navigateFallbackDenylist: [/^\/api\//],
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
       },

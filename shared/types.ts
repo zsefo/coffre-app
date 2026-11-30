@@ -177,3 +177,25 @@ export interface BankStatus {
   /** Adresse de retour à déclarer dans l'application Enable Banking. */
   redirect_url: string
 }
+
+// ---------- Notifications ----------
+
+export type NotifType = 'expenses' | 'budget' | 'subscription' | 'income' | 'weekly' | 'bank'
+
+export type NotifPrefs = Record<NotifType, boolean>
+
+export interface PushDevice {
+  endpoint: string
+  /** « iPhone », « PC (Chrome) »… */
+  label: string
+  created_at: string
+  last_ok_at: string | null
+  last_error: string | null
+}
+
+export interface PushStatus {
+  /** Clé publique VAPID (base64url), à donner au navigateur pour s'abonner. */
+  public_key: string
+  prefs: NotifPrefs
+  devices: PushDevice[]
+}

@@ -34,10 +34,13 @@ const BANK_MESSAGES: Record<string, { text: string; good?: boolean }> = {
   error: { text: 'La connexion a échoué. Réessaie dans un instant.' },
 }
 
-function bankParam(): string | null {
-  const v = new URLSearchParams(window.location.search).get('bank')
-  if (v) window.history.replaceState(null, '', window.location.pathname)
-  return v
+/** Paramètres d'arrivée : retour de Revolut (?bank=…) ou notification touchée (?tab=budget…). Lus une fois puis retirés. */
+function startParams(): { bank: string | null; tab: Tab | null } {
+  const q = new URLSearchParams(window.location.search)
+  const bank = q.get('bank')
+  const tab = q.get('tab')
+  if (bank || tab) window.history.replaceState(null, '', window.location.pathname)
+  return { bank, tab: TABS.some((t) => t.id === tab) ? (tab as Tab) : null }
 }
 
 const TITLES: Record<Tab, string> = {
@@ -96,9 +99,10 @@ export default function App() {
 }
 
 function Main({ onLogout }: { onLogout: () => void }) {
-  const [bankBack] = useState(bankParam)
+  const [start] = useState(startParams)
+  const bankBack = start.bank
   const [toast, setToast] = useState(bankBack ? (BANK_MESSAGES[bankBack] ?? BANK_MESSAGES.error) : null)
-  const [tab, setTabState] = useState<Tab>(bankBack && bankBack !== 'ok' ? 'settings' : 'home')
+  const [tab, setTabState] = useState<Tab>(start.tab ?? (bankBack && bankBack !== 'ok' ? 'settings' : 'home'))
   const setTab = (t: Tab) => {
     setTabState(t)
     window.scrollTo({ top: 0 })
