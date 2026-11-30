@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import type { Category, Subscription } from '../../shared/types'
 import { Sheet } from '../components/Sheet'
 import { api, useData } from '../lib/api'
-import { cadenceLabel, cadenceShortLabel, daysUntil, euros, eurosRound, shortDay, whenLabel } from '../lib/format'
+import { cadenceLabel, cadenceShortLabel, daysUntil, euros, eurosRound, onDay, shortDay, whenLabel } from '../lib/format'
 import { MerchantIcon } from '../components/MerchantIcon'
 
 export function Subscriptions({ categories }: { categories: Category[] }) {
@@ -15,15 +15,19 @@ export function Subscriptions({ categories }: { categories: Category[] }) {
   if (!data) return null
 
   const active = data.filter((s) => s.active)
-  const stopped = data.filter((s) => !s.active)
-  // Loyer, énergie… : des charges fixes plutôt que des abonnements
+  const ended = data.filter((s) => s.ended_on)
+  const stopped = data.filter((s) => !s.active && !s.ended_on)
+  // Loyer, énergie… : des charges fixes plutôt que des abonnements. Les outils de Decrocho sont comptés à part.
   const isBill = (s: Subscription) => s.category_id === 'logement'
-  const subsOnly = active.filter((s) => !isBill(s))
+  const isPro = (s: Subscription) => s.category_id === 'decrocho'
+  const subsOnly = active.filter((s) => !isBill(s) && !isPro(s))
   const bills = active.filter(isBill)
+  const pro = active.filter(isPro)
   const monthly = subsOnly.reduce((t, s) => t + s.monthly_cents, 0)
   const billsMonthly = bills.reduce((t, s) => t + s.monthly_cents, 0)
+  const proMonthly = pro.reduce((t, s) => t + s.monthly_cents, 0)
   const upcoming = active
-    .filter((s) => daysUntil(s.next_date) >= 0 && daysUntil(s.next_date) <= 30)
+    .filter((s) => !s.variable && daysUntil(s.next_date) >= 0 && daysUntil(s.next_date) <= 30)
     .sort((a, b) => a.next_date.localeCompare(b.next_date))
   const raises = active.filter((s) => (s.price_change_cents ?? 0) > 0)
 
@@ -31,7 +35,8 @@ export function Subscriptions({ categories }: { categories: Category[] }) {
     return (
       <div className="card p-8 text-center text-muted">
         Aucun abonnement repéré pour l'instant. Ils apparaîtront ici automatiquement dès qu'un même prélèvement
-        reviendra régulièrement.
+        reviendra régulièrement. Pour en ajouter un tout de suite, ouvre une de ses opérations et touche « C'est un
+        abonnement ».
       </div>
     )
   }
@@ -51,6 +56,12 @@ export function Subscriptions({ categories }: { categories: Category[] }) {
               <>
                 {' '}
                 · plus <b className="num text-ink">{eurosRound(billsMonthly)}</b> de charges fixes
+              </>
+            )}
+            {pro.length > 0 && (
+              <>
+                {' '}
+                · et <b className="num text-ink">{eurosRound(proMonthly)}</b> pour Decrocho
               </>
             )}
           </div>
@@ -102,19 +113,41 @@ export function Subscriptions({ categories }: { categories: Category[] }) {
 
       <div className="space-y-5">
         {subsOnly.length > 0 && <SubList title="Abonnements" subs={subsOnly} byId={byId} onOpen={setOpen} />}
+        {pro.length > 0 && (
+          <SubList
+            title="Pour Decrocho"
+            hint={`Les outils du projet : ${eurosRound(proMonthly)} par mois, ${eurosRound(proMonthly * 12)} par an.`}
+            subs={pro}
+            byId={byId}
+            onOpen={setOpen}
+          />
+        )}
         {bills.length > 0 && (
           <SubList title="Charges fixes" hint="Loyer, énergie…" subs={bills} byId={byId} onOpen={setOpen} />
         )}
         {stopped.length > 0 && (
           <SubList
             title="Peut-être arrêtés"
-            hint="Plus de prélèvement depuis un moment."
+            hint="Plus de prélèvement depuis un moment : touche-en un pour confirmer."
             subs={stopped}
             byId={byId}
             onOpen={setOpen}
             dim
           />
         )}
+        {ended.length > 0 && (
+          <SubList
+            title="Arrêtés"
+            hint="Ils reviennent tout seuls s'ils sont de nouveau prélevés."
+            subs={ended}
+            byId={byId}
+            onOpen={setOpen}
+            dim
+          />
+        )}
+        <p className="px-2 text-center text-sm text-muted">
+          Il en manque un ? Ouvre une de ses opérations et touche « C'est un abonnement ».
+        </p>
       </div>
 
       <Sheet open={!!open} onClose={() => setOpen(null)}>
@@ -122,8 +155,10 @@ export function Subscriptions({ categories }: { categories: Category[] }) {
           <SubDetail
             sub={open}
             category={byId.get(open.category_id ?? 'autres')}
-            onHide={async () => {
-              await api.hideSubscription(open.key)
+            onAction={async (action) => {
+              if (action === 'hide') await api.hideSubscription(open.key)
+              else if (action === 'end') await api.endSubscription(open.key)
+              else await api.resetSubscription(open.key)
               setOpen(null)
               reload()
             }}
@@ -180,14 +215,18 @@ function SubList({
               <div className="min-w-0 flex-1">
                 <div className="truncate font-semibold">{s.name}</div>
                 <div className="truncate text-sm text-muted">
-                  {cadenceShortLabel(s.cadence)}
-                  {s.active ? ` · ${whenLabel(s.next_date)}` : ` · dernier le ${shortDay(s.last_date)}`}
+                  {s.variable ? "selon l'usage" : cadenceShortLabel(s.cadence)}
+                  {s.ended_on
+                    ? ` · arrêté ${onDay(s.ended_on)}`
+                    : s.active && !s.variable
+                      ? ` · ${whenLabel(s.next_date)}`
+                      : ` · dernier ${onDay(s.last_date)}`}
                 </div>
               </div>
               <div className="text-right">
-                <div className="num font-semibold">{euros(s.amount_cents)}</div>
-                {s.cadence !== 'monthly' && (
-                  <div className="num text-xs text-muted">{euros(s.monthly_cents)}/mois</div>
+                <div className="num font-semibold">{s.variable ? `≈ ${euros(s.monthly_cents)}` : euros(s.amount_cents)}</div>
+                {(s.cadence !== 'monthly' || s.variable) && (
+                  <div className="num text-xs text-muted">{s.variable ? 'par mois' : `${euros(s.monthly_cents)}/mois`}</div>
                 )}
               </div>
             </button>
@@ -198,30 +237,61 @@ function SubList({
   )
 }
 
-function SubDetail({ sub, category, onHide }: { sub: Subscription; category?: Category; onHide: () => void }) {
+function SubDetail({
+  sub,
+  category,
+  onAction,
+}: {
+  sub: Subscription
+  category?: Category
+  onAction: (action: 'hide' | 'end' | 'reset') => void
+}) {
   const yearTotal = sub.history
-    .filter((h) => daysUntil(h.date) > -365)
+    .filter((h) => !h.extra && daysUntil(h.date) > -365)
     .reduce((t, h) => t + h.amount_cents, 0)
   return (
     <div>
       <div className="flex flex-col items-center pb-5 text-center">
         <MerchantIcon name={sub.name} icon={category?.icon ?? 'repeat'} color={category?.color ?? 'var(--accent)'} size={64} />
         <h3 className="font-display mt-3 text-xl font-bold">{sub.name}</h3>
-        <div className="num mt-1 text-3xl font-bold">{euros(sub.amount_cents)}</div>
-        <div className="text-sm text-muted">{cadenceLabel(sub.cadence)}</div>
+        <div className="num mt-1 text-3xl font-bold">{sub.variable ? `≈ ${euros(sub.monthly_cents)}` : euros(sub.amount_cents)}</div>
+        <div className="text-sm text-muted">{sub.variable ? "par mois en moyenne, selon l'usage" : cadenceLabel(sub.cadence)}</div>
       </div>
+      {sub.ended_on && (
+        <p className="mb-3 rounded-2xl bg-surface-2 px-3 py-2.5 text-center text-sm">
+          Arrêté {onDay(sub.ended_on)}. S'il est de nouveau prélevé, il reviendra tout seul dans tes abonnements.
+        </p>
+      )}
+      {!sub.ended_on && sub.count === 1 && (
+        <p className="mb-3 rounded-2xl bg-surface-2 px-3 py-2.5 text-center text-sm text-muted">
+          Un seul paiement pour l'instant : on suppose qu'il revient chaque mois.
+        </p>
+      )}
       <div className="grid grid-cols-2 gap-2">
-        <Info label={sub.active ? 'Prochain' : 'Dernier'} value={sub.active ? whenLabel(sub.next_date) : shortDay(sub.last_date)} />
+        <Info
+          label={sub.active && !sub.variable ? 'Prochain' : 'Dernier'}
+          value={sub.active && !sub.variable ? whenLabel(sub.next_date) : shortDay(sub.last_date)}
+        />
         <Info label="Sur 12 mois" value={euros(yearTotal)} />
       </div>
+      {sub.extras.count > 0 && (
+        <p className="mt-3 rounded-2xl bg-surface-2 px-3 py-2.5 text-center text-sm text-muted">
+          En plus, {sub.extras.count} achat{sub.extras.count > 1 ? 's' : ''} ponctuel{sub.extras.count > 1 ? 's' : ''} chez{' '}
+          {sub.name} sur 12 mois (<b className="num text-ink">{euros(sub.extras.total_cents)}</b>), pas compté
+          {sub.extras.count > 1 ? 's' : ''} dans l'abonnement.
+        </p>
+      )}
       <h4 className="mt-5 mb-1 text-sm font-semibold text-muted">Historique</h4>
       <div>
         {sub.history.map((h, i) => {
-          const prev = sub.history[i + 1]
-          const up = prev && h.amount_cents > prev.amount_cents
+          const prev = sub.history.slice(i + 1).find((x) => !x.extra)
+          const up = !h.extra && !sub.variable && prev && h.amount_cents > prev.amount_cents
           return (
-            <div key={h.date} className="flex justify-between border-b border-line py-2.5 text-sm last:border-0">
-              <span>{shortDay(h.date)}</span>
+            <div key={`${h.date}-${i}`} className={`flex justify-between border-b border-line py-2.5 text-sm last:border-0 ${h.extra ? 'text-muted' : ''}`}>
+              <span>
+                {shortDay(h.date)}
+                {h.extra && <span className="ml-2 rounded-full bg-surface-2 px-2 py-0.5 text-xs font-semibold">ponctuel</span>}
+              </span>
               <span className={`num font-semibold ${up ? 'text-bad' : ''}`}>
                 {up && '↑ '}
                 {euros(h.amount_cents)}
@@ -230,13 +300,32 @@ function SubDetail({ sub, category, onHide }: { sub: Subscription; category?: Ca
           )
         })}
       </div>
-      <button
-        onClick={onHide}
-        className="mt-5 h-12 w-full rounded-2xl border border-line font-semibold text-muted hover:bg-surface-2"
-      >
-        Ce n'est pas un abonnement
-      </button>
+      <div className="mt-5 space-y-2">
+        {sub.ended_on ? (
+          <SheetButton onClick={() => onAction('reset')}>Je ne l'ai pas arrêté</SheetButton>
+        ) : (
+          <SheetButton onClick={() => onAction('end')} strong>
+            {sub.active ? "Je l'ai arrêté" : "Oui, je l'ai arrêté"}
+          </SheetButton>
+        )}
+        {sub.source === 'manual' ? (
+          <SheetButton onClick={() => onAction('reset')}>Retirer de mes abonnements</SheetButton>
+        ) : (
+          <SheetButton onClick={() => onAction('hide')}>Ce n'est pas un abonnement</SheetButton>
+        )}
+      </div>
     </div>
+  )
+}
+
+function SheetButton({ onClick, strong, children }: { onClick: () => void; strong?: boolean; children: string }) {
+  return (
+    <button
+      onClick={onClick}
+      className={`h-12 w-full rounded-2xl border font-semibold hover:bg-surface-2 ${strong ? 'border-ink/25 text-ink' : 'border-line text-muted'}`}
+    >
+      {children}
+    </button>
   )
 }
 
