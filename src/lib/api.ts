@@ -58,6 +58,14 @@ export const api = {
       body: JSON.stringify({ budget_cents }),
     }),
   settings: () => req<Record<string, string>>('/settings'),
+  importRevolut: (csv: string) =>
+    req<{ imported: number; rows: number; skipped: number; from: string | null; to: string | null }>('/import/revolut', {
+      method: 'POST',
+      headers: { 'content-type': 'text/csv' },
+      body: csv,
+    }),
+  setIncome: (income_cents: number) =>
+    req<{ ok: true }>('/settings/income', { method: 'PUT', body: JSON.stringify({ income_cents }) }),
   subscriptions: () => req<Subscription[]>('/subscriptions'),
   hideSubscription: (key: string) =>
     req<{ ok: true }>(`/subscriptions/${encodeURIComponent(key)}/hide`, { method: 'POST' }),

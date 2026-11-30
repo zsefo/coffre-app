@@ -29,7 +29,10 @@ export function Home({
   // Relu dans le résumé pour suivre un changement de budget fait depuis la fiche
   const openCat = cats.find((k) => k.id === openCatId) ?? null
   const byId = new Map<string, Category>(cats.map((k) => [k.id, k]))
-  const expenseCats = cats.filter((k) => k.kind === 'expense')
+  // Une catégorie sans budget ni dépense ce mois-ci (ex. Logement sans loyer) n'encombre pas l'accueil
+  const allExpense = cats.filter((k) => k.kind === 'expense')
+  const anyBudget = allExpense.some((k) => k.budget_cents > 0)
+  const expenseCats = anyBudget ? allExpense.filter((k) => k.budget_cents > 0 || k.spent_cents > 0) : allExpense
   const hasBudget = summary.budget_cents > 0
   const left = summary.budget_cents - summary.expense_cents
   const days = daysLeft(summary.month)

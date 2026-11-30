@@ -32,6 +32,8 @@ export interface MonthSummary {
   income_cents: number
   expense_cents: number
   budget_cents: number
+  /** Revenus prévus chaque mois (réglage), pour savoir ce qui reste à mettre de côté. */
+  planned_income_cents: number | null
   categories: CategorySummary[]
   recent: Transaction[]
   demo: boolean

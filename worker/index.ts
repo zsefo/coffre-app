@@ -2,7 +2,9 @@ import { Hono } from 'hono'
 import { secureHeaders } from 'hono/secure-headers'
 import type { Category, CategorySummary, MonthSummary, Transaction } from '../shared/types'
 import { auth, requireSession } from './auth'
+import { autoCategory } from './categorize'
 import { buildInsights, type InsightRow } from './insights'
+import { CsvFormatError, parseRevolutCsv } from './revolut-csv'
 import { detectSubscriptions } from './subscriptions'
 
 export interface Env {
@@ -69,7 +71,7 @@ app.get('/summary', async (c) => {
       .bind(from, to),
     db
       .prepare(`SELECT ${TX_COLUMNS} FROM transactions ORDER BY booked_at DESC, created_at DESC LIMIT 8`),
-    db.prepare(`SELECT key, value FROM settings WHERE key IN ('demo', 'last_sync')`),
+    db.prepare(`SELECT key, value FROM settings WHERE key IN ('demo', 'last_sync', 'income_cents')`),
   ])
 
   const spentBy = new Map(
@@ -93,6 +95,7 @@ app.get('/summary', async (c) => {
     income_cents: (income.results[0] as { total: number }).total,
     expense_cents: expenseCats.reduce((s, k) => s + k.spent_cents, 0),
     budget_cents: expenseCats.reduce((s, k) => s + k.budget_cents, 0),
+    planned_income_cents: settingsMap.has('income_cents') ? Number(settingsMap.get('income_cents')) : null,
     categories,
     recent: recent.results as unknown as Transaction[],
     demo: settingsMap.get('demo') === '1',
@@ -213,6 +216,22 @@ app.put('/categories/:id/budget', async (c) => {
   return c.json({ ok: true })
 })
 
+/** Revenus prévus chaque mois. */
+app.put('/settings/income', async (c) => {
+  const body = await c.req.json<{ income_cents?: number }>()
+  const cents = Math.round(Number(body.income_cents))
+  if (!Number.isFinite(cents) || cents < 0 || cents > 100_000_00) {
+    return c.json({ error: 'montant invalide' }, 400)
+  }
+  await c.env.DB.prepare(
+    `INSERT INTO settings (key, value) VALUES ('income_cents', ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+  )
+    .bind(String(cents))
+    .run()
+  return c.json({ ok: true })
+})
+
 app.get('/settings', async (c) => {
   const { results } = await c.env.DB.prepare('SELECT key, value FROM settings').all<{
     key: string
@@ -248,6 +267,78 @@ app.post('/subscriptions/:key/hide', async (c) => {
     .bind(c.req.param('key'))
     .run()
   return c.json({ ok: true })
+})
+
+/**
+ * Import d'un relevé Revolut (CSV). Chaque opération est classée automatiquement
+ * (règles de l'utilisateur d'abord). Réimporter le même relevé ne crée pas de doublons.
+ * NB : la future synchro bancaire devra ignorer les opérations déjà importées ici
+ * (même date, même montant, libellé proche).
+ */
+app.post('/import/revolut', async (c) => {
+  const text = await c.req.text()
+  if (text.length > 5_000_000) return c.json({ error: 'Fichier trop gros (5 Mo maximum).' }, 413)
+  let parsed
+  try {
+    parsed = await parseRevolutCsv(text)
+  } catch (e) {
+    if (e instanceof CsvFormatError) return c.json({ error: e.message }, 400)
+    throw e
+  }
+  const db = c.env.DB
+  const [rules, demo, before] = await db.batch([
+    db.prepare('SELECT pattern, category_id FROM rules'),
+    db.prepare(`SELECT value FROM settings WHERE key = 'demo'`),
+    db.prepare('SELECT COUNT(*) AS n FROM transactions'),
+  ])
+  const ruleMap = new Map((rules.results as { pattern: string; category_id: string }[]).map((r) => [r.pattern, r.category_id]))
+
+  // Les vraies opérations remplacent les données de démonstration
+  const stmts: D1PreparedStatement[] = []
+  let removedDemo = 0
+  if ((demo.results[0] as { value: string } | undefined)?.value === '1') {
+    removedDemo = ((await db.prepare(`SELECT COUNT(*) AS n FROM transactions WHERE id LIKE 'demo-%'`).first<{ n: number }>())?.n) ?? 0
+    stmts.push(
+      db.prepare(`DELETE FROM transactions WHERE id LIKE 'demo-%'`),
+      db.prepare(`UPDATE settings SET value = '0' WHERE key = 'demo'`),
+    )
+  }
+  for (const r of parsed.rows) {
+    const rule = ruleMap.get(r.label.toLowerCase())
+    const category = rule ?? autoCategory({ merchant: r.label, label: r.label, amount_cents: r.amount_cents, type: r.type })
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO transactions (id, external_id, booked_at, amount_cents, currency, label, merchant, category_id, category_source, status, raw_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(external_id) DO UPDATE SET status = excluded.status, updated_at = datetime('now')`,
+        )
+        .bind(
+          r.external_id,
+          r.external_id,
+          r.booked_at,
+          r.amount_cents,
+          r.currency,
+          r.label,
+          r.label,
+          category,
+          rule ? 'rule' : 'auto',
+          r.status,
+          JSON.stringify(r.raw),
+        ),
+    )
+  }
+  for (let i = 0; i < stmts.length; i += 100) await db.batch(stmts.slice(i, i + 100))
+
+  const after = await db.prepare('SELECT COUNT(*) AS n FROM transactions').first<{ n: number }>()
+  const dates = parsed.rows.map((r) => r.booked_at).sort()
+  return c.json({
+    imported: (after?.n ?? 0) - ((before.results[0] as { n: number }).n - removedDemo),
+    rows: parsed.rows.length,
+    skipped: parsed.skipped,
+    from: dates[0] ?? null,
+    to: dates[dates.length - 1] ?? null,
+  })
 })
 
 app.notFound((c) => c.json({ error: 'introuvable' }, 404))

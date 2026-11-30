@@ -167,7 +167,7 @@ function Main({ onLogout }: { onLogout: () => void }) {
               )}
               {tab === 'subs' && <Subscriptions categories={categories} />}
               {tab === 'budget' && <Budget summary={summary} onSaved={bump} />}
-              {tab === 'settings' && <Settings summary={summary} onLogout={onLogout} />}
+              {tab === 'settings' && <Settings summary={summary} onLogout={onLogout} onImported={bump} />}
             </motion.div>
           </AnimatePresence>
         )}
