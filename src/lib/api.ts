@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { Category, MonthSummary, Transaction } from '../../shared/types'
+import type { Category, MonthSummary, Subscription, Transaction } from '../../shared/types'
 
 export class ApiError extends Error {
   constructor(
@@ -56,6 +56,9 @@ export const api = {
       body: JSON.stringify({ budget_cents }),
     }),
   settings: () => req<Record<string, string>>('/settings'),
+  subscriptions: () => req<Subscription[]>('/subscriptions'),
+  hideSubscription: (key: string) =>
+    req<{ ok: true }>(`/subscriptions/${encodeURIComponent(key)}/hide`, { method: 'POST' }),
   authStatus: () => req<AuthStatus>('/auth/status'),
   login: (pin: string) => req<{ ok: true }>('/auth/login', { method: 'POST', body: JSON.stringify({ pin }) }),
   setup: (pin: string, token: string) =>

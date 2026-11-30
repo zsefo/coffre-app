@@ -48,6 +48,11 @@ describe('detectSubscriptions', () => {
     expect(detectSubscriptions(rows, new Set(), today)).toEqual([])
   })
 
+  it('ne confond pas deux repas à un mois d’écart avec un abonnement', () => {
+    const rows = [tx('2026-10-24', 27.91, 'Burger King', 'restos'), tx('2026-11-23', 27.5, 'Burger King', 'restos')]
+    expect(detectSubscriptions(rows, new Set(), today)).toEqual([])
+  })
+
   it('marque comme inactif ce qui n’a plus été prélevé', () => {
     const rows = [tx('2026-06-15', 29.99, 'Basic-Fit'), tx('2026-07-15', 29.99, 'Basic-Fit'), tx('2026-08-15', 29.99, 'Basic-Fit')]
     const [s] = detectSubscriptions(rows, new Set(), today)

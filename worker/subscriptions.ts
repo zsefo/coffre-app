@@ -77,8 +77,9 @@ export function detectSubscriptions(rows: Row[], hidden: Set<string>, today: str
     const lo = Math.min(...recent)
     const hi = Math.max(...recent)
     const isSubCategory = list.some((r) => r.category_id === 'abonnements')
-    // Montants proches : ±25 % (ou ±3 % s'il n'y a que deux paiements hors catégorie Abonnements)
-    const tolerance = list.length === 2 && !isSubCategory ? 1.03 : 1.25
+    // Montants proches : ±25 %. Avec seulement deux paiements hors catégorie Abonnements,
+    // il faut le même montant (±0,5 %), sinon deux achats au même endroit à un mois d'écart suffiraient.
+    const tolerance = list.length === 2 && !isSubCategory ? 1.005 : 1.25
     if (hi > lo * tolerance) continue
 
     const last = list[list.length - 1]

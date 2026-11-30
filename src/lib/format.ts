@@ -60,3 +60,24 @@ export function daysLeft(month: string): number {
   const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
   return last - Number(today.slice(8)) + 1
 }
+
+const cadenceWords = { weekly: 'Chaque semaine', monthly: 'Chaque mois', quarterly: 'Chaque trimestre', yearly: 'Chaque année' }
+const cadenceShort = { weekly: 'Hebdo', monthly: 'Mensuel', quarterly: 'Trimestriel', yearly: 'Annuel' }
+export const cadenceLabel = (c: keyof typeof cadenceWords) => cadenceWords[c]
+export const cadenceShortLabel = (c: keyof typeof cadenceShort) => cadenceShort[c]
+
+/** Jours entre aujourd'hui et une date AAAA-MM-JJ (négatif si passée). */
+export function daysUntil(iso: string): number {
+  return Math.round((Date.parse(`${iso}T00:00:00Z`) - Date.parse(`${todayIso()}T00:00:00Z`)) / 864e5)
+}
+
+/** « aujourd'hui », « demain », « dans 5 jours », « lun. 7 déc. » */
+export function whenLabel(iso: string): string {
+  const d = daysUntil(iso)
+  if (d === 0) return "aujourd'hui"
+  if (d === 1) return 'demain'
+  if (d > 1 && d < 7) return `dans ${d} jours`
+  return new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(
+    new Date(`${iso}T00:00:00Z`),
+  )
+}

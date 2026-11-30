@@ -1,5 +1,6 @@
-import { Bell, Clock, Landmark, LogOut, ShieldCheck, Smartphone } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { Bell, Check, Clock, Landmark, LogOut, Palette, ShieldCheck, Smartphone } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { applyTheme, THEMES, type ThemeId } from '../lib/theme'
 import type { MonthSummary } from '../../shared/types'
 
 export function Settings({ summary, onLogout }: { summary: MonthSummary; onLogout: () => void }) {
@@ -15,6 +16,7 @@ export function Settings({ summary, onLogout }: { summary: MonthSummary; onLogou
           ? `Dernière synchro : ${new Date(summary.last_sync).toLocaleString('fr-FR')}`
           : 'Prochaine étape : relier ton compte en lecture seule via Enable Banking.'}
       </Card>
+      <ThemePicker />
       <Card icon={<Clock size={20} />} title="Synchronisation">
         4 fois par jour (9 h, 13 h, 19 h et 23 h) et à chaque ouverture de l'app.
       </Card>
@@ -74,6 +76,56 @@ function Card({
           )}
         </div>
         <p className="mt-1 text-sm text-muted">{children}</p>
+      </div>
+    </section>
+  )
+}
+
+const SWATCHES: Record<ThemeId, [string, string, string]> = {
+  nuit: ['#0b0b10', '#8b7bff', '#5eead4'],
+  aurora: ['#2a1250', '#ff7ad9', '#7cc7ff'],
+  papier: ['#f3ede3', '#c2562f', '#e0a24a'],
+  neon: ['#000000', '#c6ff3d', '#3dffd0'],
+}
+
+function ThemePicker() {
+  const [current, setCurrent] = useState(
+    () => (document.documentElement.dataset.theme as ThemeId | undefined) ?? 'nuit',
+  )
+  return (
+    <section className="card card-sm p-4">
+      <div className="flex items-center gap-4">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-surface-2 text-accent">
+          <Palette size={20} />
+        </span>
+        <h3 className="font-bold">Apparence</h3>
+      </div>
+      <div className="mt-3 grid grid-cols-4 gap-2">
+        {THEMES.map((t) => {
+          const [bg, a, b] = SWATCHES[t.id]
+          const active = current === t.id
+          return (
+            <button
+              key={t.id}
+              onClick={() => {
+                applyTheme(t.id)
+                setCurrent(t.id)
+              }}
+              className={`flex flex-col items-center gap-1.5 rounded-2xl border p-2 text-xs font-semibold ${
+                active ? 'border-accent' : 'border-line'
+              }`}
+            >
+              <span className="relative grid h-11 w-full place-items-center rounded-xl" style={{ background: bg }}>
+                <span
+                  className="h-6 w-6 rounded-full"
+                  style={{ background: `conic-gradient(${a}, ${b}, ${a})`, mask: 'radial-gradient(circle, transparent 45%, #000 47%)', WebkitMask: 'radial-gradient(circle, transparent 45%, #000 47%)' }}
+                />
+                {active && <Check size={14} className="absolute top-1 right-1 text-accent" strokeWidth={3} />}
+              </span>
+              {t.name}
+            </button>
+          )
+        })}
       </div>
     </section>
   )

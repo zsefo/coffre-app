@@ -20,7 +20,6 @@ const fixed = [
   [4, 'logement', 'Loyer', -62000],
   [5, 'revenus', 'CAF', 21000],
   [3, 'revenus', 'Salaire', 125000],
-  [8, 'abonnements', 'Netflix', -1349],
   [12, 'abonnements', 'Free Mobile', -1999],
   [15, 'logement', 'EDF', -4500],
   [20, 'abonnements', 'Basic-Fit', -2999],
@@ -28,13 +27,17 @@ const fixed = [
 
 const today = new Date()
 const end = today.toISOString().slice(0, 10)
-const start = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1))
+const start = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 2, 1))
+const monthIndex = (d) => (d.getUTCFullYear() - start.getUTCFullYear()) * 12 + d.getUTCMonth() - start.getUTCMonth()
 const rows = []
 let n = 0
 for (let d = new Date(start); d.toISOString().slice(0, 10) <= end; d.setUTCDate(d.getUTCDate() + 1)) {
   const iso = d.toISOString().slice(0, 10)
   const day = d.getUTCDate()
   for (const [fd, cat, merchant, cents] of fixed) if (fd === day) rows.push([iso, cat, merchant, cents])
+  // Netflix augmente le dernier mois ; Deezer s'arrête après deux mois
+  if (day === 8) rows.push([iso, 'abonnements', 'Netflix', monthIndex(d) < 2 ? -1349 : -1499])
+  if (day === 3 && monthIndex(d) < 2) rows.push([iso, 'abonnements', 'Deezer', -1199])
   for (const [cat, merchants, lo, hi, p] of variable) if (rand() < p) rows.push([iso, cat, pick(merchants), -between(lo, hi)])
 }
 

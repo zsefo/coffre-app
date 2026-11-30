@@ -1,10 +1,11 @@
 import { motion } from 'motion/react'
 import { useState } from 'react'
-import type { Category, CategorySummary, MonthSummary, Transaction } from '../../shared/types'
+import type { Category, CategorySummary, MonthSummary, Subscription, Transaction } from '../../shared/types'
 import { Ring } from '../components/Ring'
 import { TxRow } from '../components/TxRow'
 import { CategoryIcon } from '../lib/icons'
-import { daysLeft, euros, eurosRound } from '../lib/format'
+import { daysLeft, daysUntil, euros, eurosRound, whenLabel } from '../lib/format'
+import { ChevronRight, Repeat } from 'lucide-react'
 import { Sheet } from '../components/Sheet'
 import { api, useData } from '../lib/api'
 
@@ -12,11 +13,14 @@ export function Home({
   summary,
   onOpenTx,
   onSeeAll,
+  onSubs,
 }: {
   summary: MonthSummary
   onOpenTx: (tx: Transaction) => void
   onSeeAll: () => void
+  onSubs: () => void
 }) {
+  const { data: subs } = useData(() => api.subscriptions(), [summary.month])
   const [openCat, setOpenCat] = useState<CategorySummary | null>(null)
   const cats = summary.categories
   const byId = new Map<string, Category>(cats.map((k) => [k.id, k]))
@@ -60,6 +64,7 @@ export function Home({
             />
             <Stat label="Revenus" value={eurosRound(summary.income_cents)} tone="good" />
           </div>
+          {subs && subs.some((s) => s.active) && <SubsTeaser subs={subs} onClick={onSubs} />}
         </div>
       </section>
 
@@ -197,5 +202,34 @@ function CategoryDetail({
         {data?.length === 0 && <p className="py-6 text-center text-muted">Aucune dépense ce mois-ci.</p>}
       </div>
     </div>
+  )
+}
+
+function SubsTeaser({ subs, onClick }: { subs: Subscription[]; onClick: () => void }) {
+  const active = subs.filter((s) => s.active)
+  const monthly = active.filter((s) => s.category_id !== 'logement').reduce((t, s) => t + s.monthly_cents, 0)
+  const next = active
+    .filter((s) => daysUntil(s.next_date) >= 0)
+    .sort((a, b) => a.next_date.localeCompare(b.next_date))[0]
+  return (
+    <button
+      onClick={onClick}
+      className="mt-3 flex w-full items-center gap-3 rounded-2xl bg-surface-2 px-3 py-3 text-left transition-opacity hover:opacity-90"
+    >
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent/15 text-accent">
+        <Repeat size={18} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-semibold">
+          Abonnements · <span className="num">{eurosRound(monthly)}</span>/mois
+        </span>
+        {next && (
+          <span className="block truncate text-xs text-muted">
+            Prochain : {next.name}, {whenLabel(next.next_date)} ({euros(next.amount_cents)})
+          </span>
+        )}
+      </span>
+      <ChevronRight size={18} className="text-muted" />
+    </button>
   )
 }
