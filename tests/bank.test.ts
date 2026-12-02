@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { generateKeyAndCertificate, importPrivateKey, privateKeyDer } from '../shared/x509'
-import { planMerge } from '../worker/bank'
+import { isOwnName, ownNames, planMerge } from '../worker/bank'
 import { EbError, EnableBanking, makeJwt, mapTransactions, pickBalance, type EbTransaction } from '../worker/enablebanking'
 
 const hasOpenssl = (() => {
@@ -215,6 +215,56 @@ describe('planMerge', () => {
       ['eb-5', 'revenus', 'auto'],
     ])
   })
+
+  it('range un virement vers soi-même dans « Virements internes », dans les deux sens', () => {
+    const own = [['moisenier', 'remi']]
+    const plan = planMerge({
+      incoming: [
+        row({ external_id: 'eb-out', label: 'Remi Moisenier', merchant: 'Remi Moisenier', amount_cents: -10242, type: 'TRANSFER' }),
+        row({ external_id: 'eb-in', label: 'REMI MOISENIER', merchant: 'REMI MOISENIER', amount_cents: 10242, type: 'TRANSFER' }),
+        row({ external_id: 'eb-papa', label: 'Paie', merchant: 'Sylvain MOISENIER', amount_cents: 10000, type: 'TRANSFER' }),
+      ],
+      existing: [],
+      since: '2026-11-20',
+      rules: new Map(),
+      own,
+    })
+    expect(plan.insert.map((r) => [r.external_id, r.category_id])).toEqual([
+      ['eb-out', 'virements'],
+      ['eb-in', 'virements'],
+      ['eb-papa', 'revenus'],
+    ])
+  })
+
+  it('reclasse une opération déjà enregistrée, sans toucher aux choix faits à la main ou par règle', () => {
+    const own = [['moisenier', 'remi']]
+    const plan = planMerge({
+      incoming: [],
+      existing: [
+        ex({ id: 'a', external_id: 'eb-a', label: 'Remi Moisenier', merchant: 'Remi Moisenier', category_id: null }),
+        ex({ id: 'b', external_id: 'eb-b', label: 'To REMI MOISENIER', merchant: null, category_id: null }),
+        ex({ id: 'c', external_id: 'eb-c', label: 'Remi Moisenier', category_id: 'autres', category_source: 'manual' }),
+        ex({ id: 'd', external_id: 'eb-d', label: 'Remi Moisenier', category_id: 'shopping', category_source: 'rule' }),
+        ex({ id: 'e', external_id: 'eb-e', label: 'Remi Moisenier', category_id: 'virements' }),
+        ex({ id: 'f', external_id: 'eb-f', label: 'Machou', merchant: 'Machou', category_id: null }),
+      ],
+      since: '2026-11-20',
+      rules: new Map(),
+      own,
+    })
+    expect(plan.internal).toEqual(['a', 'b'])
+  })
+
+  it('une règle choisie par Rem passe avant', () => {
+    const plan = planMerge({
+      incoming: [row({ external_id: 'eb-1', label: 'Remi Moisenier', merchant: 'Remi Moisenier', amount_cents: -5000 })],
+      existing: [],
+      since: '2026-11-20',
+      rules: new Map([['remi moisenier', 'autres']]),
+      own: [['moisenier', 'remi']],
+    })
+    expect(plan.insert[0]).toMatchObject({ category_id: 'autres', category_source: 'rule' })
+  })
 })
 
 describe('EnableBanking', () => {
@@ -269,5 +319,42 @@ describe('EnableBanking', () => {
       globalThis.fetch = original
     }
     expect(self === undefined || self === globalThis).toBe(true)
+  })
+})
+
+describe('nom du titulaire', () => {
+  const op = (amount_cents: number, creditor: string | null, debtor: string | null, label = 'x') => ({
+    external_id: `eb-${Math.random()}`,
+    booked_at: '2026-12-01',
+    amount_cents,
+    currency: 'EUR',
+    label,
+    merchant: amount_cents > 0 ? debtor : creditor,
+    type: 'TRANSFER',
+    status: 'booked' as const,
+    raw: { creditor, debtor },
+  })
+
+  it('vient du compte, ou du côté du titulaire sur des opérations avec plusieurs interlocuteurs', () => {
+    expect(ownNames(['Rémi Moisenier'], [])).toEqual([['moisenier', 'remi']])
+    const rows = [
+      op(-990, 'Intermarché', 'REMI MOISENIER'),
+      op(10000, 'REMI MOISENIER', 'Sylvain MOISENIER'),
+      // Un commerçant mal rangé côté payeur, face à lui seul : jamais pris pour le titulaire
+      op(-590, 'Machou', 'Machou'),
+      op(-1590, 'Uber Eats', 'Boutique X'),
+    ]
+    expect(ownNames([null], rows)).toEqual([['moisenier', 'remi']])
+  })
+
+  it('reconnaît le nom dans n’importe quel ordre, avec ou sans accents, mais pas un proche', () => {
+    const own = [['moisenier', 'remi']]
+    expect(isOwnName('Remi Moisenier', own)).toBe(true)
+    expect(isOwnName('MOISENIER RÉMI', own)).toBe(true)
+    expect(isOwnName('To Remi Moisenier', own)).toBe(true)
+    expect(isOwnName('Remi Paul Moisenier', own)).toBe(true)
+    expect(isOwnName('Sylvain MOISENIER', own)).toBe(false)
+    expect(isOwnName('Remi', own)).toBe(false)
+    expect(isOwnName('Remi Moisenier', [])).toBe(false)
   })
 })
