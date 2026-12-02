@@ -91,6 +91,7 @@ interface Existing {
   booked_at: string
   amount_cents: number
   label: string
+  merchant?: string | null
   category_id: string | null
   category_source: string
   status: string
@@ -103,6 +104,53 @@ export interface MergePlan {
   status: { id: string; status: 'booked' | 'pending' }[]
   /** Opérations « en attente » qui ne le sont plus (passées ou annulées). */
   remove: string[]
+  /** Opérations déjà là qui sont en fait des virements vers soi-même : elles passent en « Virements internes ». */
+  internal: string[]
+}
+
+/** Nom réduit à ses mots, triés, sans « vers » / « de » devant : « To REMI Moisenier » → « moisenier remi ». */
+function nameWords(s: string | null | undefined): string[] {
+  const words = norm(s ?? '')
+    .replace(/^(transfer (to|from)|virement (a|de|vers|recu de)|paiement envoye (a|par)|payment (to|from)|to|from|vers|de)\s+/, '')
+    .split(' ')
+    .filter((w) => w.length > 1)
+  return [...new Set(words)].sort()
+}
+
+/**
+ * Noms du titulaire : celui du compte chez la banque, et celui qui apparaît de son côté sur les
+ * opérations (le payeur d'un débit, le bénéficiaire d'un crédit). Ce dernier ne compte que s'il revient
+ * face à au moins deux interlocuteurs différents, pour ne jamais prendre un commerçant pour le titulaire.
+ */
+export function ownNames(accountNames: (string | null)[], rows: BankRow[]): string[][] {
+  const found = new Map<string, string[]>()
+  for (const n of accountNames) {
+    const w = nameWords(n)
+    if (w.length >= 2) found.set(w.join(' '), w)
+  }
+  const facing = new Map<string, { words: string[]; parties: Set<string> }>()
+  for (const r of rows) {
+    const raw = r.raw as { creditor?: string | null; debtor?: string | null }
+    const credit = r.amount_cents > 0
+    const w = nameWords(credit ? raw.creditor : raw.debtor)
+    const party = nameWords((credit ? raw.debtor : raw.creditor) ?? r.label).join(' ')
+    if (w.length < 2 || !party || party === w.join(' ')) continue
+    const f = facing.get(w.join(' ')) ?? { words: w, parties: new Set<string>() }
+    f.parties.add(party)
+    facing.set(w.join(' '), f)
+  }
+  for (const [k, f] of facing) if (f.parties.size >= 2) found.set(k, f.words)
+  return [...found.values()]
+}
+
+/** Vrai si ce nom est celui du titulaire (mêmes mots, dans n'importe quel ordre, un prénom en plus ou en moins). */
+export function isOwnName(name: string | null | undefined, own: string[][]): boolean {
+  const w = nameWords(name)
+  if (w.length < 2) return false
+  return own.some((o) => {
+    const [small, big] = w.length <= o.length ? [w, o] : [o, w]
+    return small.length >= 2 && small.every((x) => big.includes(x))
+  })
 }
 
 const days = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / DAY
@@ -118,12 +166,15 @@ export function planMerge(input: {
   /** Date à partir de laquelle la banque a tout renvoyé. */
   since: string
   rules: Map<string, string>
+  /** Noms du titulaire (voir ownNames) : un virement vers soi-même n'est ni une dépense ni un revenu. */
+  own?: string[][]
 }): MergePlan {
-  const { incoming, existing, since, rules } = input
+  const { incoming, existing, since, rules, own = [] } = input
+  const toSelf = (r: { label: string; merchant?: string | null }) => isOwnName(r.merchant, own) || isOwnName(r.label, own)
   const byExt = new Map(existing.filter((e) => e.external_id).map((e) => [e.external_id!, e]))
   const csv = existing.filter((e) => e.external_id?.startsWith('rcsv-'))
   const claimed = new Set<string>()
-  const plan: MergePlan = { insert: [], link: [], status: [], remove: [] }
+  const plan: MergePlan = { insert: [], link: [], status: [], remove: [], internal: [] }
 
   // Opérations en attente qui ont disparu
   const pendingNow = new Set(incoming.filter((r) => r.status === 'pending').map((r) => r.external_id))
@@ -159,11 +210,18 @@ export function planMerge(input: {
       continue
     }
     const rule = rules.get(r.label.toLowerCase()) ?? (r.merchant ? rules.get(r.merchant.toLowerCase()) : undefined)
-    const auto =
-      autoCategory({ merchant: null, label: r.label, amount_cents: r.amount_cents, type: r.type }) ??
-      (r.merchant ? autoCategory({ merchant: r.merchant, label: r.label, amount_cents: r.amount_cents, type: r.type }) : null)
+    const auto = toSelf(r)
+      ? 'virements'
+      : (autoCategory({ merchant: null, label: r.label, amount_cents: r.amount_cents, type: r.type }) ??
+        (r.merchant ? autoCategory({ merchant: r.merchant, label: r.label, amount_cents: r.amount_cents, type: r.type }) : null))
     plan.insert.push({ ...r, category_id: rule ?? auto, category_source: rule ? 'rule' : 'auto' })
   }
+
+  // Déjà enregistrées avant qu'on sache que c'était un virement vers soi-même (le choix fait à la main ou par règle reste)
+  const removed = new Set(plan.remove)
+  plan.internal = existing
+    .filter((e) => e.category_source === 'auto' && e.category_id !== 'virements' && !removed.has(e.id) && toSelf(e))
+    .map((e) => e.id)
   return plan
 }
 
@@ -216,7 +274,7 @@ export async function syncBank(
     const [ex, ru, demo] = await db.batch([
       db
         .prepare(
-          `SELECT id, external_id, booked_at, amount_cents, label, category_id, category_source, status
+          `SELECT id, external_id, booked_at, amount_cents, label, merchant, category_id, category_source, status
            FROM transactions WHERE booked_at >= ?`,
         )
         .bind(isoDay(Date.parse(from) - 4 * DAY)),
@@ -228,6 +286,7 @@ export async function syncBank(
       existing: ex.results as unknown as Existing[],
       since,
       rules: new Map((ru.results as { pattern: string; category_id: string }[]).map((r) => [r.pattern, r.category_id])),
+      own: ownNames(accountsOf(s).map((a) => a.name), incoming),
     })
 
     const stmts: D1PreparedStatement[] = []
@@ -243,6 +302,13 @@ export async function syncBank(
         db
           .prepare(`UPDATE transactions SET external_id = ?, status = ?, updated_at = datetime('now') WHERE id = ?`)
           .bind(l.external_id, l.status, l.id),
+      )
+    }
+    for (const id of plan.internal) {
+      stmts.push(
+        db
+          .prepare(`UPDATE transactions SET category_id = 'virements', updated_at = datetime('now') WHERE id = ? AND category_source = 'auto'`)
+          .bind(id),
       )
     }
     for (const u of plan.status) {
