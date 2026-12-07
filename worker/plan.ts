@@ -9,7 +9,6 @@ const eur = (c: number) => eurExact(Math.round(c / 100) * 100)
 const KIND: Record<string, PlanKind> = {
   logement: 'fixe',
   abonnements: 'fixe',
-  choom: 'fixe',
   decrocho: 'fixe',
   transport: 'fixe',
   sante: 'fixe',

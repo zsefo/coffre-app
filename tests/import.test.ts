@@ -140,9 +140,7 @@ describe('autoCategory', () => {
     expect(cat('Urssaf', -46)).toBe('decrocho')
   })
 
-  it('reconnaît les dépenses de Choom et de Decrocho', () => {
-    expect(cat('Zooplus', -22)).toBe('choom')
-    expect(cat('Maxi Zoo', -10)).toBe('choom')
+  it('reconnaît les dépenses de Decrocho', () => {
     expect(cat('Paddle.net* n8n', -28.8)).toBe('decrocho')
     expect(cat('ElevenLabs', -6.66)).toBe('decrocho')
     expect(cat('Twilio', -1.22)).toBe('decrocho')
