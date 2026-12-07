@@ -16,6 +16,7 @@ const EXPENSE_RULES: [string, RegExp][] = [
     'decrocho',
     /\b(n ?8 ?n|elevenlabs|eleven labs|twilio|ovh|ovhcloud|namecheap|gandi|ionos|hostinger|porkbun|vercel|render com|netlify|supabase|make com|zapier|godaddy|urssaf|inpi|institut national de la propriete industrielle)\b/,
   ],
+  ['choom', /\b(zooplus|maxi ?zoo|animalis|wanimo|feli ?cite|veterinaire|clinique vet|croquettes?|animalerie|zoomalia|medor et compagnie)\b/],
   ['loisirs', /\b(fnac spectacles|ticketmaster|steam|ugc|pathe|gaumont|mk ?2|cinema|playstation|xbox|nintendo|epic games|riot|twitch|bowling|escape|concert|billetreduc|lasergame|karting|instant gaming|eneba|g2a|shotgun|billett?erie|festival|ingresse|helloasso|weezevent|dice|urban ?soccer|soccer|escalade|piscine|musee)\b/],
   [
     'restos',

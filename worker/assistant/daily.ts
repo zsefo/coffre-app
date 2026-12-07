@@ -19,7 +19,7 @@ const DAILY_PROMPT = `Tu écris le « mot du jour » de Coffre, l'app où Rem su
 Une ou deux phrases, 220 caractères au plus, en français, en le tutoyant. Pas de salutation, pas d'emoji, pas de guillemets.
 Choisis LA chose la plus utile aujourd'hui, à partir des chiffres fournis : un budget qui file, une dépense inhabituelle d'hier, un abonnement prélevé bientôt, un revenu arrivé, ou un encouragement mérité si tout va bien. Donne le chiffre qui compte.
 Le mois en cours n'est pas fini : compare au même jour du mois d'avant ou à l'estimation de fin de mois, pas au total d'un mois complet.
-« Decrocho » est le projet de Rem (frais du projet, pas des dépenses perso).
+« Decrocho » est le projet de Rem (frais du projet, pas des dépenses perso) ; « Choom » est sa chatte.
 Réponds uniquement par le mot du jour.`
 
 const e = (cents: number) => Math.round(cents) / 100

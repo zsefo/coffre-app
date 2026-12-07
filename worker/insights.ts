@@ -86,7 +86,7 @@ export const HOME_MEAL_CENTS = 500
 
 /** Catégories où « au rythme actuel » a un sens (pas de gros prélèvement en début de mois). */
 const PROJECTABLE = new Set(['courses', 'restos', 'shopping', 'loisirs', 'sante', 'autres'])
-const FIXED = new Set(['logement', 'abonnements', 'transport', 'sante', 'decrocho'])
+const FIXED = new Set(['logement', 'abonnements', 'transport', 'sante', 'choom', 'decrocho'])
 const TRIMMABLE = new Set(['restos', 'shopping', 'loisirs', 'autres'])
 
 const FOOD_NAMES: Record<string, string> = {
